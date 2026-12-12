@@ -14,7 +14,7 @@ from .camera import CameraWorker  # imports cv2 and mediapipe before PyQt5
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor, QImage, QPixmap
 from PyQt5.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
 from .. import config as C
@@ -120,7 +120,7 @@ class ControlPanel(QWidget):
         for key, label in MARKERS.items():
             self.marker_box.addItem(label, key)
         self.marker_box.setCurrentIndex(list(MARKERS).index(self.overlay.marker))
-        self.marker_box.currentIndexChanged.connect(lambda _i: self.overlay.set_marker(self.marker_box.currentData()))
+        self.marker_box.currentIndexChanged.connect(self._marker_changed)
         self.arrows_box = QCheckBox("Show arrows")
         self.arrows_box.setChecked(self.overlay.show_arrows)
         self.arrows_box.toggled.connect(self.overlay.set_show_arrows)
@@ -131,6 +131,19 @@ class ControlPanel(QWidget):
         display.addWidget(self.arrows_box)
         display.addStretch(1)
 
+        low, high = C.OPACITY_RANGE
+        self.opacity_slider = QSlider(Qt.Horizontal)
+        self.opacity_slider.setRange(round(low * 100), round(high * 100))
+        self.opacity_slider.setToolTip("How strongly the gaze marker is coloured: left is more see-through.")
+        self.opacity_slider.valueChanged.connect(self._opacity_changed)
+        self.opacity_label = QLabel()
+        self.opacity_label.setFixedWidth(40)
+        opacity = QHBoxLayout()
+        opacity.addWidget(QLabel("Opacity:"))
+        opacity.addWidget(self.opacity_slider, 1)
+        opacity.addWidget(self.opacity_label)
+        self._sync_opacity_slider()
+
         note = QLabel("Video is processed locally and never saved.")
         note.setStyleSheet("color: #777;")
         layout = QVBoxLayout(self)
@@ -139,11 +152,31 @@ class ControlPanel(QWidget):
         layout.addWidget(self.status)
         layout.addStretch(1)
         layout.addLayout(display)
+        layout.addLayout(opacity)
         layout.addLayout(buttons)
         layout.addWidget(note)
         self.status.setMinimumHeight(70)
         self.setFixedWidth(424)
-        self.setMinimumHeight(640)  # room for every view, so the fixed-size ones never overlap
+        self.setMinimumHeight(672)  # room for every view, so the fixed-size ones never overlap
+
+    # -- display settings ---------------------------------------------------------------
+    def _marker_changed(self, _index: int) -> None:
+        self.overlay.set_marker(self.marker_box.currentData())
+        self._sync_opacity_slider()
+
+    def _sync_opacity_slider(self) -> None:
+        """Show the selected marker's opacity; there is nothing to adjust for None."""
+        value = self.overlay.opacity.get(self.overlay.marker)
+        self.opacity_slider.setEnabled(value is not None)
+        if value is not None:
+            self.opacity_slider.blockSignals(True)
+            self.opacity_slider.setValue(round(value * 100))
+            self.opacity_slider.blockSignals(False)
+        self.opacity_label.setText(f"{round(value * 100)}%" if value is not None else "")
+
+    def _opacity_changed(self, percent: int) -> None:
+        self.overlay.set_opacity(percent / 100.0)
+        self.opacity_label.setText(f"{percent}%")
 
     # -- camera ---------------------------------------------------------------------------
     def _start_camera(self) -> None:

@@ -56,7 +56,8 @@ which way your eyes have been moving. Nothing on the overlay blocks clicks or ty
 
 You can switch the marker in the control panel: **Soft area**, **Heatmap** (a fuller colour
 wash of where you looked in the last few seconds) or **None**. The choice resets to Soft
-area each time the app starts.
+area each time the app starts. Use the **Opacity** slider to make it more see-through or
+stronger; settings reset when the app restarts.
 
 **It keeps learning from your clicks.** When you click something you are usually looking at
 it, so every left click teaches the tracker a little more. Look at what you click. Clicks
@@ -75,6 +76,7 @@ every 2 minutes.
 | Camera preview | Your webcam picture with the detected eyes outlined. Green: eyes tracked. Orange: eyes closed or too small. Red: no face found. |
 | Eye patches | The two small eye images the tracker compares |
 | **Gaze marker** | Soft area, Heatmap or None |
+| **Opacity** | How strongly the marker is coloured, from 5% (barely visible) to 60%. Each marker keeps its own setting. |
 | **Show arrows** | Turns the movement arrows on or off |
 | **Quick calibration** | Runs the 1-minute calibration again |
 | **Reset training** | Forgets all calibration and clicks, and starts over |
@@ -159,8 +161,8 @@ This produces `dist\GazeTracker\GazeTracker.exe` in about 10 minutes. Zip the wh
 runtime, because the older one that ships with PyQt5 stops MediaPipe from loading.
 
 **Settings.** Every tunable constant is in `gazetrack/config.py`, grouped by section of
-THEORY.md. For example, `HEATMAP_MAX_OPACITY`, `HEATMAP_COLORS` and `ARROW_RGBA` control
-the overlay's look, `MARKER_DEFAULT` sets the marker shown at start, and `CALIBRATION_GRID`
+THEORY.md. For example, `AREA_MAX_OPACITY` and `HEATMAP_MAX_OPACITY` set the starting
+opacity, `HEATMAP_COLORS` and `ARROW_RGBA` control the overlay's colours, `MARKER_DEFAULT` sets the marker shown at start, and `CALIBRATION_GRID`
 and `CALIBRATION_CENTRE_DENSITY` control the calibration grid.
 
 **Code layout:**

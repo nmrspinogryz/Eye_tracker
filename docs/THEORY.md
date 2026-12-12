@@ -437,9 +437,10 @@ $$
 The blur grows with the error estimate $\hat e$, so a less accurate tracker draws a wider marker.
 
 - **Soft area** ($\tau=0.3$ s): one contour of $D$, drawn in a single pale colour with no outline. With $u=D/\max D$ and $s(u)$ the smoothstep from $u=0.35$ to $0.65$, the opacity is
-  $$\alpha=0.22\cdot s(u)\cdot\min\!\Big(1,\ \frac{2\pi\sigma^2\max D}{8}\Big).\tag{6.2}$$
+  $$\alpha=\alpha_{\max}\cdot s(u)\cdot\min\!\Big(1,\ \frac{2\pi\sigma^2\max D}{8}\Big),\tag{6.2}$$
+  where the peak opacity $\alpha_{\max}$ is set with the control panel's Opacity slider (default 0.22, range 0.05–0.60).
   The first factor gives the shape: transparent where the density is below about a third of its peak, full colour above two thirds, and a soft edge between. The second makes the whole area fade in as gaze accumulates (about 8 frames, 0.3 s, of weight at one spot gives full colour) and fade out once gaze is lost and the weights decay. Because $D$ averages the last fraction of a second, the area is far steadier than a marker at the latest estimate: in simulation, while holding still, its centre moved about 1.7 px per frame against 9 px for a marker at $\mathbf y_t$, and after a jump it moves over within about 0.3 s, fading at the old spot while it grows at the new one. A longer $\tau$ is steadier but slower to follow a jump (0.6 s: 1.0 px per frame, 0.55 s).
-- **Heatmap** ($\tau=2.2$ s): $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$, coloured teal → sage → sand by level, with opacity $=0.25\cdot\text{level}$: about 0.5 s of gaze at one spot reaches full colour.
+- **Heatmap** ($\tau=2.2$ s): $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$, coloured teal → sage → sand by level, with opacity $=\alpha_{\max}\cdot\text{level}$ ($\alpha_{\max}$ from the slider, default 0.25): about 0.5 s of gaze at one spot reaches full colour.
 - **Control panel:** the camera preview with the sampled eye regions, corners, lids and irises drawn on, and the two eye patches $\mathbf x_e$ as images (what §2 compares).
 - **Arrows:** a Nadaraya–Watson average of the frame-to-frame steps $\Delta_i$ (midpoints $\mathbf m_i$) of the last 5 s on a $12\times7$ grid, $\mathbf v(\mathbf g)=\sum K_i\Delta_i/\sum K_i$ with $K_i=e^{-\lVert\mathbf g-\mathbf m_i\rVert^2/2h^2}e^{-\text{age}_i/2.5\,\mathrm s}$ and $h=\max(90\kappa,\ 0.11\min(W,H))$. Visibility rises linearly from 0 where $\sum K_i$ is 15% of its maximum to full at 50%; steps averaging under 2.5 px are not drawn, and arrows are capped at $30\kappa$ px.
 

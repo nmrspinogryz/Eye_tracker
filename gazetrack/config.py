@@ -93,12 +93,13 @@ MARKER_DEFAULT = "area"  # "area", "heatmap" or "none"; changeable in the contro
 SHOW_ARROWS_DEFAULT = True
 # Soft area: one contour of the recent gaze density, pale green, no outline (THEORY 6).
 AREA_RGB = (125, 185, 160)  # sage, as the heatmap
-AREA_MAX_OPACITY = 0.22
+AREA_MAX_OPACITY = 0.22  # default; adjustable with the Opacity slider
 AREA_DECAY_SECONDS = 0.3  # sample weight exp(-age / this): steadier when longer, slower to follow a jump
 AREA_CONTOUR = (0.35, 0.65)  # share of the peak density: transparent below, full colour above, soft between
 AREA_FULL_SAMPLES = 8.0  # this much recent weight at one spot (~0.3 s of gaze) gives full colour
 HISTORY_SECONDS = 5.0
-HEATMAP_MAX_OPACITY = 0.25
+HEATMAP_MAX_OPACITY = 0.25  # default; adjustable with the Opacity slider
+OPACITY_RANGE = (0.05, 0.60)  # the slider's limits
 HEATMAP_COLORS = ((0.0, (110, 170, 190)), (0.55, (125, 185, 160)), (1.0, (215, 200, 150)))
 ARROW_RGBA = (205, 225, 215, 80)
 HEATMAP_CELL_PX = 8

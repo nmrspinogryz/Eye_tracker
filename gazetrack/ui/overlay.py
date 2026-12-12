@@ -43,6 +43,8 @@ class HeatmapOverlay(QWidget):
         self.samples: deque[GazeSample] = deque()
         self.marker = C.MARKER_DEFAULT
         self.show_arrows = C.SHOW_ARROWS_DEFAULT
+        # Peak opacity of each marker (0-1), set from the control panel's slider.
+        self.opacity = {"area": C.AREA_MAX_OPACITY, "heatmap": C.HEATMAP_MAX_OPACITY}
         self.click_marks: deque[tuple[float, float, float, bool]] = deque(maxlen=20)
         self.reminder_until = 0.0
         self.error_px = 40.0
@@ -79,6 +81,13 @@ class HeatmapOverlay(QWidget):
     def set_marker(self, marker: str) -> None:
         self.marker = marker
         self.update()
+
+    def set_opacity(self, opacity: float) -> None:
+        """Peak opacity of the current marker, kept within OPACITY_RANGE."""
+        if self.marker in self.opacity:
+            low, high = C.OPACITY_RANGE
+            self.opacity[self.marker] = min(max(float(opacity), low), high)
+            self.update()
 
     def set_show_arrows(self, show: bool) -> None:
         self.show_arrows = show
@@ -173,7 +182,7 @@ class HeatmapOverlay(QWidget):
         shape = t * t * (3.0 - 2.0 * t)  # smoothstep: a soft edge, no line
         rgba = np.empty(density.shape + (4,), np.uint8)
         rgba[..., 0], rgba[..., 1], rgba[..., 2] = C.AREA_RGB
-        rgba[..., 3] = (255.0 * C.AREA_MAX_OPACITY * strength * shape).astype(np.uint8)
+        rgba[..., 3] = (255.0 * self.opacity["area"] * strength * shape).astype(np.uint8)
         return self._layer(rgba)
 
     def _render_heatmap(self, now: float) -> Optional[tuple[QImage, QRectF]]:
@@ -190,7 +199,7 @@ class HeatmapOverlay(QWidget):
         stops = [stop for stop, _ in C.HEATMAP_COLORS]
         for channel in range(3):
             rgba[..., channel] = np.interp(level, stops, [c[channel] for _, c in C.HEATMAP_COLORS])
-        rgba[..., 3] = (255.0 * C.HEATMAP_MAX_OPACITY * level).astype(np.uint8)
+        rgba[..., 3] = (255.0 * self.opacity["heatmap"] * level).astype(np.uint8)
         return self._layer(rgba)
 
     def _draw_vector_field(self, painter: QPainter, now: float) -> None:
