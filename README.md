@@ -1,23 +1,135 @@
-# Webcam Gaze Heatmap
+# Gaze Tracker
 
-A Windows prototype that estimates screen gaze from a webcam and draws a translucent,
-click-through heatmap and movement arrows over the primary display. From the gaze it
-detects fixations, saccades, blinks and looking away, and watches for patterns that
-suggest your focus is drifting, with a reminder when it persists.
+Gaze Tracker uses your webcam to estimate where you are looking on the screen. It shows a soft,
+see-through heatmap of your gaze over everything else, and can remind you when your gaze
+pattern suggests you have lost focus. Everything runs on your own computer, and no video is
+saved or sent anywhere.
 
-Camera frames are processed locally and never saved.
+**[Download for Windows](https://github.com/nmrspinogryz/Eye_tracker/releases/latest/download/GazeTracker-Windows.zip)** (about 170 MB) ·
+[all versions](https://github.com/nmrspinogryz/Eye_tracker/releases)
 
-The mathematics, with every formula the code uses, is in [docs/THEORY.md](docs/THEORY.md).
+> This is an experimental project. Webcam gaze tracking is approximate (a few centimetres on
+> screen), and the focus reminder has not been tested in a user study.
 
-## Setup
+---
 
-Needs Windows and **Python 3.12**. MediaPipe's face mesh was removed in newer MediaPipe
-releases, and the older ones have no wheels for Python 3.13+. Install Python from
-python.org with the "py launcher" option ticked.
+## What you need
 
-**Easiest:** double-click `run.bat`. The first time, it creates a `.venv` folder and
-installs the requirements (needs internet once); afterwards it just starts the tracker.
-Or by hand, from this folder:
+- A Windows 10 or 11 computer
+- A webcam, ideally centred above the screen
+- Even light on your face
+
+You don't need to install Python or anything else.
+
+## Install
+
+1. **Download** [GazeTracker-Windows.zip](https://github.com/nmrspinogryz/Eye_tracker/releases/latest/download/GazeTracker-Windows.zip).
+2. **Unzip it.** Right-click the zip, choose **Extract All…**, and pick a folder you will
+   remember, such as `Documents`. Keep the whole `GazeTracker` folder together: the app needs
+   the `_internal` folder next to it.
+3. **Start** `GazeTracker.exe` inside that folder.
+
+The first time, Windows may show **"Windows protected your PC"**, because the app is not
+digitally signed. Click **More info**, then **Run anyway**. Windows only asks once.
+
+## First run: quick calibration (about 1 minute)
+
+About a second after the app sees your eyes, the screen dims and a circle appears.
+
+1. **Follow the circle with your eyes.** It steps across the screen row by row, about two
+   steps a second. A faint ring shows where it goes next.
+2. **Keep your head still** and look at the centre of each circle. Blinking normally is fine.
+3. When it finishes, tracking starts, and the control panel shows how accurate the
+   calibration was.
+
+Press **Esc** to skip it. You can run it again any time with **Quick calibration**, for
+example after moving your chair.
+
+## Everyday use
+
+Use your computer as usual. A see-through heatmap follows your gaze, with small arrows
+showing which way your eyes have been moving. It never blocks clicks or typing.
+
+**It keeps learning from your clicks.** When you click something you are usually looking at
+it, so every left click teaches the tracker a little more. Look at what you click. Clicks
+made without looking are detected and ignored. A small ring flashes at the cursor: green
+means the click was used, grey means your eyes weren't visible.
+
+**Focus reminders.** For the first few minutes the app learns your usual gaze pattern. After
+that, if your eyes keep jumping around the screen or keep looking away for about 15 seconds,
+a short message appears at the top of the screen with a soft beep. It appears at most once
+every 2 minutes.
+
+### The control panel
+
+| Part | What it does |
+|---|---|
+| Camera preview | Your webcam picture with the detected eyes outlined. Green: eyes tracked. Orange: eyes closed or too small. Red: no face found. |
+| Eye patches | The two small eye images the tracker compares |
+| **Quick calibration** | Runs the 1-minute calibration again |
+| **Reset training** | Forgets all calibration and clicks, and starts over |
+| **Stop camera** / **Start camera** | Pauses tracking and turns the webcam off |
+| **Quit** | Closes the app |
+
+## Tips for better tracking
+
+- Sit about an arm's length from the screen, with the webcam centred above it.
+- Light your face from the front. A bright window behind you makes tracking much worse.
+- Keep your head roughly where it was during calibration. If you move your chair or
+  change your posture a lot, run **Quick calibration** again.
+- Glasses usually work. Strong reflections on the lenses can make tracking worse.
+- Left and right are tracked better than up and down, which is normal for webcams.
+
+## Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| "Windows protected your PC" | Click **More info**, then **Run anyway** |
+| Black camera preview, or "Could not open webcam" | Close other apps using the camera (Teams, Zoom, the browser). Check **Settings → Privacy & security → Camera → Let desktop apps access your camera**. |
+| It picks the wrong camera (for example an infrared face-login camera) | Open the `GazeTracker` folder, click the address bar, type `cmd` and press Enter, then run `GazeTracker.exe --camera 1` (try `2` if needed) |
+| Nothing happens for a few seconds after starting | Normal: the face-tracking model takes a moment to load the first time |
+| The heatmap is off to one side | Run **Quick calibration** again, keep your head still, and look straight at each circle |
+| Calibration never starts | The app can't see your eyes: check the preview, the light and that your face is in the picture |
+| The heatmap is on the wrong monitor | It only covers your main display. Set the monitor you want as the main display in Windows display settings. |
+
+## Privacy
+
+- Camera images are processed in memory on your computer and are never saved or sent anywhere.
+- The app writes no files and needs no internet connection.
+- Closing the app, or pressing **Stop camera**, turns the webcam off.
+
+## Uninstall
+
+Delete the `GazeTracker` folder. The app doesn't install anything else.
+
+## Limitations
+
+- It's experimental. Accuracy depends on your webcam, lighting, glasses and how still
+  you sit, and is typically a few centimetres on screen. That's enough to see which part of
+  the screen you're looking at, but not which word you're reading.
+- The focus reminder is based on gaze *patterns* that reading research links to
+  mind-wandering (longer dwells, more blinks, less following of lines of text). It does not
+  measure attention, and it has not been tested in a study.
+- It only covers the main display, and only runs on Windows.
+
+---
+
+## How it works
+
+Each eye is cut out of the webcam picture, aligned using the eye corners and turned into a
+1,024-number vector that doesn't change with lighting. A kernel ridge regression model,
+trained from the calibration and your clicks, maps that vector to a point on the screen. The
+estimate is smoothed and split into fixations, saccades, blinks and looking away, and these
+are compared with your own usual pattern to judge focus.
+
+The full mathematics, with every formula the code uses and the proofs, is in
+**[docs/THEORY.md](docs/THEORY.md)**.
+
+## For developers
+
+**Run from source** (needs Windows and **Python 3.12**; MediaPipe's face mesh does not
+support newer versions): double-click `run.bat`. The first time, it creates a `.venv` folder
+and installs the requirements; after that it just starts the app. Or by hand:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -25,46 +137,22 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe .\gaze_tracker.py
 ```
 
-Nothing is tied to one computer:
+**Build the exe:**
 
-- It picks the first working colour webcam, skipping infrared face-login cameras. To choose another: `run.bat --camera 1`.
-- It covers the primary screen at its current resolution and display scaling, and follows it if that changes. Training then restarts, since old click positions no longer match.
-- Nothing is written to disk.
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+.\.venv\Scripts\python.exe -m PyInstaller packaging\GazeTracker.spec --noconfirm
+```
 
-## Using it
+This produces `dist\GazeTracker\GazeTracker.exe` in about 10 minutes. Zip the whole
+`dist\GazeTracker` folder to share it. The build file bundles the computer's Microsoft C++
+runtime, because the older one that ships with PyQt5 stops MediaPipe from loading.
 
-**1. Quick calibration (about 55 s).** As soon as your eyes are detected, the screen dims
-and a circle steps across an even 14 × 9 grid (126 spots), row by row in a snake pattern,
-about two steps per second. Follow it with your eyes and keep your head still. A faint ring
-shows where it goes next. Press **Quick calibration**
-to run it again (for example after moving your seat), or Esc to skip it.
+**Settings.** Every tunable constant is in `gazetrack/config.py`, grouped by section of
+THEORY.md. For example, `HEATMAP_MAX_OPACITY`, `HEATMAP_COLORS` and `ARROW_RGBA` control
+the overlay's look, and `CALIBRATION_GRID` controls the calibration grid.
 
-**Then keep clicking.** When you click, you are almost always looking at the cursor, so
-each left click pairs what your eyes looked like (in the 0.35 s before it) with the cursor
-position. These pairs refine the calibration over time.
-
-- Use the computer normally and **look at what you click**. Spread clicks around the screen: the tracker only knows regions you have clicked in.
-- Without calibration, tracking starts after 12 well-spread clicks and becomes reliable after roughly 50–100. A green ring at the cursor means the click was used; grey means your eyes were not visible.
-- Clicks made without looking are detected and ignored. Newer clicks count more, so it adapts if you move. After a big change (new seat, new room), use **Reset training**.
-
-**2. Study.** The control panel shows the **camera preview** with the eye detection drawn
-on (the region sampled from each eye, the eye corners and lids, and the irises; green means
-the eyes are used, orange closed, red no face found) and the **eye patches**: the two small,
-normalised eye images the model actually compares.
-
-Focus is judged against your own usual pattern, learned automatically from your last
-10 minutes of tracking. Once it has 2 minutes of data, a reminder appears if your gaze
-pattern stays unusually restless or away for 15 s (at most every 2 minutes).
-
-## Appearance
-
-The heatmap uses muted colours (teal, sage, soft sand) and never gets more than 25%
-opaque, so text underneath stays readable. Arrows appear only where you have been
-looking. To adjust, edit `gazetrack/config.py`: `HEATMAP_MAX_OPACITY`, `HEATMAP_COLORS`,
-`ARROW_RGBA`. All other tunable constants are there too, grouped by section of
-THEORY.md.
-
-## Code layout
+**Code layout:**
 
 ```
 gaze_tracker.py, run.bat     start the app
@@ -86,26 +174,3 @@ gazetrack/
 docs/THEORY.md               the mathematics, with every formula the code uses
 packaging/                   building the Windows exe (GazeTracker.spec, icon)
 ```
-
-## Building the exe
-
-From this folder, with the `.venv` set up:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install pyinstaller
-.\.venv\Scripts\python.exe -m PyInstaller packaging\GazeTracker.spec --noconfirm
-```
-
-This produces `dist\GazeTracker\GazeTracker.exe` (about 10 minutes). Copy or zip the whole
-`dist\GazeTracker` folder: the exe needs the `_internal` folder next to it. The build file
-bundles this computer's Microsoft C++ runtime, because the older one shipped with PyQt5 stops
-MediaPipe from loading.
-
-## Limitations
-
-This is an experimental, approximate gaze estimator, not a medical, diagnostic or
-dependable attention tracker.
-
-- Webcam gaze depends on camera placement, lighting, glasses and head movement. Typical accuracy is a few centimetres on screen, so individual words are below its resolution: what it calls a fixation is a cluster of word fixations.
-- The focus risk measures gaze *patterns*. Its assumptions (longer dwells, more blinks and less line-following when the mind wanders) come from reading research and are hypotheses, not facts about you.
-- Only the primary display is covered. It runs on Windows only.
