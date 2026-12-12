@@ -1,4 +1,4 @@
-"""Click-through translucent overlay: gaze marker (ring or heatmap), movement arrows, reminders."""
+"""Click-through translucent overlay: gaze marker (soft area or heatmap), movement arrows, reminders."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import QApplication, QWidget
 from .. import config as C
 
 ARROW_COLOR = QColor(*C.ARROW_RGBA)
-MARKERS = {"ring": "Ring", "heatmap": "Heatmap", "none": "None"}  # key: label in the control panel
+MARKERS = {"area": "Soft area", "heatmap": "Heatmap", "none": "None"}  # key: label in the control panel
 REMINDER_SECONDS = 5.0
 
 
@@ -43,7 +43,6 @@ class HeatmapOverlay(QWidget):
         self.samples: deque[GazeSample] = deque()
         self.marker = C.MARKER_DEFAULT
         self.show_arrows = C.SHOW_ARROWS_DEFAULT
-        self.seen_since: Optional[float] = None  # start of the current unbroken run of gaze samples
         self.click_marks: deque[tuple[float, float, float, bool]] = deque(maxlen=20)
         self.reminder_until = 0.0
         self.error_px = 40.0
@@ -73,11 +72,8 @@ class HeatmapOverlay(QWidget):
         return math.hypot(self.width(), self.height()) / C.REFERENCE_DIAGONAL
 
     def add_gaze(self, x: float, y: float, timestamp: float) -> None:
-        last = self.samples[-1].timestamp if self.samples else None
-        if last is None or timestamp - last > C.RING_HIDE_AFTER_SECONDS:
-            self.seen_since = timestamp  # tracking (re)started: the ring fades in
         self.samples.append(GazeSample(x, y, timestamp))
-        if self.marker == "ring":
+        if self.marker == "area":
             self.update()  # follow every camera frame, not just the 10 Hz refresh
 
     def set_marker(self, marker: str) -> None:
@@ -106,12 +102,10 @@ class HeatmapOverlay(QWidget):
         while self.samples and now - self.samples[0].timestamp > C.HISTORY_SECONDS:
             self.samples.popleft()
 
-        if self.marker == "heatmap":
-            heatmap = self._render_heatmap(now)
-            if heatmap is not None:
-                painter.drawImage(heatmap[1], heatmap[0])
-        elif self.marker == "ring":
-            self._draw_ring(painter, now)
+        if self.marker in ("heatmap", "area"):
+            layer = self._render_heatmap(now) if self.marker == "heatmap" else self._render_area(now)
+            if layer is not None:
+                painter.drawImage(layer[1], layer[0])
         if self.show_arrows:
             self._draw_vector_field(painter, now)
         self._draw_click_marks(painter, now)
@@ -138,28 +132,9 @@ class HeatmapOverlay(QWidget):
             painter.setPen(QPen(color, 2.5))
             painter.drawEllipse(QPointF(x, y), 10 + 30 * age, 10 + 30 * age)
 
-    def _draw_ring(self, painter: QPainter, now: float) -> None:
-        """A ring with a faint fill at the latest gaze estimate (THEORY 6). Its radius is
-        the tracker's own error estimate, so its size shows how certain the estimate is.
-        It fades in when tracking starts and fades out when gaze has been missing."""
-        if not self.samples or self.seen_since is None:
-            return
-        last = self.samples[-1]
-        missing = now - last.timestamp
-        fade_in = min(1.0, (now - self.seen_since) / C.RING_FADE_SECONDS)
-        fade_out = 1.0 - min(1.0, max(0.0, missing - C.RING_HIDE_AFTER_SECONDS) / C.RING_FADE_SECONDS)
-        visibility = fade_in * fade_out
-        if visibility <= 0.0:
-            return
-        s = self.pixel_scale
-        radius = min(max(self.error_px, C.RING_MIN_RADIUS_PX * s), C.RING_MAX_RADIUS_PX * s)
-        red, green, blue = C.RING_RGB
-        painter.setBrush(QColor(red, green, blue, int(C.RING_FILL_ALPHA * visibility)))
-        painter.setPen(QPen(QColor(red, green, blue, int(C.RING_EDGE_ALPHA * visibility)), 2.0 * max(1.0, s)))
-        painter.drawEllipse(QPointF(last.x, last.y), radius, radius)
-
-    def _render_heatmap(self, now: float) -> Optional[tuple[QImage, QRectF]]:
-        """Gaze density on a coarse grid, blurred, coloured, opacity capped (THEORY 6)."""
+    def _density(self, now: float, decay_seconds: float) -> Optional[tuple[np.ndarray, float]]:
+        """Recent gaze samples, weighted exp(-age / decay), binned into cells and blurred:
+        D(c) = sum_i exp(-age_i / tau) G_sigma(c - y_i) (THEORY 6). Returns (D, sigma in cells)."""
         if not self.samples:
             return None
         cell = C.HEATMAP_CELL_PX
@@ -169,21 +144,54 @@ class HeatmapOverlay(QWidget):
         ys = np.clip((np.array([s.y for s in samples]) / cell).astype(int), 0, grid_h - 1)
         ages = now - np.array([s.timestamp for s in samples])
         density = np.zeros((grid_h, grid_w), np.float32)
-        np.add.at(density, (ys, xs), np.exp(-np.maximum(ages, 0.0) / 2.2).astype(np.float32))
+        np.add.at(density, (ys, xs), np.exp(-np.maximum(ages, 0.0) / decay_seconds).astype(np.float32))
         radius = max(55.0 * self.pixel_scale, min(160.0 * self.pixel_scale, self.error_px * 2.2))
         sigma = max(1.0, radius / cell / 2.0)
-        density = cv2.GaussianBlur(density, (0, 0), sigma)
+        return cv2.GaussianBlur(density, (0, 0), sigma), sigma
+
+    def _layer(self, rgba: np.ndarray) -> tuple[QImage, QRectF]:
+        grid_h, grid_w = rgba.shape[:2]
+        image = QImage(rgba.data, grid_w, grid_h, grid_w * 4, QImage.Format_RGBA8888).copy()
+        cell = C.HEATMAP_CELL_PX
+        return image, QRectF(0, 0, grid_w * cell, grid_h * cell)
+
+    def _render_area(self, now: float) -> Optional[tuple[QImage, QRectF]]:
+        """One soft contour of the recent gaze density, in a single pale colour, with no
+        outline (THEORY 6). The area is where D is at least about half of its peak, with a
+        feathered edge, so its shape follows where the gaze has been in the last second
+        instead of jumping with each frame. It fades as the samples age."""
+        found = self._density(now, C.AREA_DECAY_SECONDS)
+        if found is None:
+            return None
+        density, sigma = found
+        peak = float(density.max())
+        strength = min(1.0, peak * 2.0 * math.pi * sigma**2 / C.AREA_FULL_SAMPLES)
+        if strength < 0.02:
+            return None
+        low, high = C.AREA_CONTOUR
+        t = np.clip((density / peak - low) / (high - low), 0.0, 1.0)
+        shape = t * t * (3.0 - 2.0 * t)  # smoothstep: a soft edge, no line
+        rgba = np.empty(density.shape + (4,), np.uint8)
+        rgba[..., 0], rgba[..., 1], rgba[..., 2] = C.AREA_RGB
+        rgba[..., 3] = (255.0 * C.AREA_MAX_OPACITY * strength * shape).astype(np.uint8)
+        return self._layer(rgba)
+
+    def _render_heatmap(self, now: float) -> Optional[tuple[QImage, QRectF]]:
+        """Gaze density on a coarse grid, blurred, coloured, opacity capped (THEORY 6)."""
+        found = self._density(now, 2.2)
+        if found is None:
+            return None
+        density, sigma = found
         saturation = 15.0 / (2.0 * math.pi * sigma**2)  # ~0.5 s at one spot = full colour
         level = np.clip(density / saturation, 0.0, 1.0) ** 0.7
         if level.max() < 0.01:
             return None
-        rgba = np.empty((grid_h, grid_w, 4), np.uint8)
+        rgba = np.empty(level.shape + (4,), np.uint8)
         stops = [stop for stop, _ in C.HEATMAP_COLORS]
         for channel in range(3):
             rgba[..., channel] = np.interp(level, stops, [c[channel] for _, c in C.HEATMAP_COLORS])
         rgba[..., 3] = (255.0 * C.HEATMAP_MAX_OPACITY * level).astype(np.uint8)
-        image = QImage(rgba.data, grid_w, grid_h, grid_w * 4, QImage.Format_RGBA8888).copy()
-        return image, QRectF(0, 0, grid_w * cell, grid_h * cell)
+        return self._layer(rgba)
 
     def _draw_vector_field(self, painter: QPainter, now: float) -> None:
         """Nadaraya-Watson average of recent gaze steps on a 12x7 grid (THEORY 6)."""

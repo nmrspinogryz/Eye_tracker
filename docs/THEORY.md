@@ -424,11 +424,22 @@ The reminder fires when $r\ge\theta$ continuously for 15 s, at most every 120 s.
 
 ## 6. Display
 
-The marker is chosen in the control panel: **ring** (default), **heatmap** or **none**; arrows can be
-switched on or off separately.
+The marker is chosen in the control panel: **soft area** (default), **heatmap** or **none**; arrows
+can be switched on or off separately. Both markers start from the same gaze density. The smoothed
+estimates $\mathbf y_i$ of the last 5 s are binned into 8 px cells with weight $e^{-\text{age}_i/\tau}$ and
+Gaussian-blurred with $\sigma=\max(1,r_h/16)$ cells ($=r_h/2$ px), where $r_h=\operatorname{clip}(2.2\hat e,55\kappa,160\kappa)$:
 
-- **Ring:** a circle of radius $\operatorname{clip}(\hat e,25\kappa,110\kappa)$ at the latest smoothed estimate $\mathbf y_t$, with a faint fill. Its size is the tracker's own error estimate, so it shows how certain the estimate is. It is redrawn on every camera frame. It fades in over 0.3 s when tracking starts and fades out over 0.3 s once gaze has been missing for 0.5 s.
-- **Heatmap:** gaze samples from the last 5 s, with weight $e^{-\text{age}/2.2\,\mathrm s}$, are binned into 8 px cells and Gaussian-blurred with $\sigma=\max(1,r_h/16)$ cells ($=r_h/2$ px), where $r_h=\operatorname{clip}(2.2\hat e,55\kappa,160\kappa)$. Then $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$ and opacity $=0.25\cdot\text{level}$: about 0.5 s of gaze at one spot reaches full colour.
+$$
+D(\mathbf c)=\sum_i e^{-\text{age}_i/\tau}\,G_\sigma(\mathbf c-\mathbf y_i).
+\tag{6.1}
+$$
+
+The blur grows with the error estimate $\hat e$, so a less accurate tracker draws a wider marker.
+
+- **Soft area** ($\tau=0.3$ s): one contour of $D$, drawn in a single pale colour with no outline. With $u=D/\max D$ and $s(u)$ the smoothstep from $u=0.35$ to $0.65$, the opacity is
+  $$\alpha=0.22\cdot s(u)\cdot\min\!\Big(1,\ \frac{2\pi\sigma^2\max D}{8}\Big).\tag{6.2}$$
+  The first factor gives the shape: transparent where the density is below about a third of its peak, full colour above two thirds, and a soft edge between. The second makes the whole area fade in as gaze accumulates (about 8 frames, 0.3 s, of weight at one spot gives full colour) and fade out once gaze is lost and the weights decay. Because $D$ averages the last fraction of a second, the area is far steadier than a marker at the latest estimate: in simulation, while holding still, its centre moved about 1.7 px per frame against 9 px for a marker at $\mathbf y_t$, and after a jump it moves over within about 0.3 s, fading at the old spot while it grows at the new one. A longer $\tau$ is steadier but slower to follow a jump (0.6 s: 1.0 px per frame, 0.55 s).
+- **Heatmap** ($\tau=2.2$ s): $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$, coloured teal → sage → sand by level, with opacity $=0.25\cdot\text{level}$: about 0.5 s of gaze at one spot reaches full colour.
 - **Control panel:** the camera preview with the sampled eye regions, corners, lids and irises drawn on, and the two eye patches $\mathbf x_e$ as images (what §2 compares).
 - **Arrows:** a Nadaraya–Watson average of the frame-to-frame steps $\Delta_i$ (midpoints $\mathbf m_i$) of the last 5 s on a $12\times7$ grid, $\mathbf v(\mathbf g)=\sum K_i\Delta_i/\sum K_i$ with $K_i=e^{-\lVert\mathbf g-\mathbf m_i\rVert^2/2h^2}e^{-\text{age}_i/2.5\,\mathrm s}$ and $h=\max(90\kappa,\ 0.11\min(W,H))$. Visibility rises linearly from 0 where $\sum K_i$ is 15% of its maximum to full at 50%; steps averaging under 2.5 px are not drawn, and arrows are capped at $30\kappa$ px.
 

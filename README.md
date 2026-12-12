@@ -49,13 +49,14 @@ You can calibrate any time with **Quick calibration**, for example after moving 
 
 ## Everyday use
 
-Use your computer as usual. A see-through ring follows your gaze. Its size shows how
-accurate the tracking is: a small ring means a good calibration. Small arrows show which way
-your eyes have been moving. Nothing on the overlay blocks clicks or typing.
+Use your computer as usual. A soft, pale-green area with no outline shows where you have
+been looking in the last moment. It stays calm while you hold your gaze, stretches along
+a line as you read, and fades over to a new spot when you look elsewhere. Small arrows show
+which way your eyes have been moving. Nothing on the overlay blocks clicks or typing.
 
-You can switch the marker in the control panel: **Ring**, **Heatmap** (a soft colour wash
-where you looked in the last few seconds) or **None**. The choice resets to Ring each time
-the app starts.
+You can switch the marker in the control panel: **Soft area**, **Heatmap** (a fuller colour
+wash of where you looked in the last few seconds) or **None**. The choice resets to Soft
+area each time the app starts.
 
 **It keeps learning from your clicks.** When you click something you are usually looking at
 it, so every left click teaches the tracker a little more. Look at what you click. Clicks
@@ -73,7 +74,7 @@ every 2 minutes.
 |---|---|
 | Camera preview | Your webcam picture with the detected eyes outlined. Green: eyes tracked. Orange: eyes closed or too small. Red: no face found. |
 | Eye patches | The two small eye images the tracker compares |
-| **Gaze marker** | Ring, Heatmap or None |
+| **Gaze marker** | Soft area, Heatmap or None |
 | **Show arrows** | Turns the movement arrows on or off |
 | **Quick calibration** | Runs the 1-minute calibration again |
 | **Reset training** | Forgets all calibration and clicks, and starts over |
@@ -180,7 +181,7 @@ gazetrack/
         app.py               control panel and entry point
         camera.py            webcam -> face landmarks -> eye vectors
         calibration.py       quick calibration                                       (THEORY 2.1b)
-        overlay.py           gaze marker (ring or heatmap), arrows, reminder         (THEORY 6)
+        overlay.py           gaze marker (soft area or heatmap), arrows, reminder    (THEORY 6)
 docs/THEORY.md               the mathematics, with every formula the code uses
 packaging/                   building the Windows exe (GazeTracker.spec, icon)
 ```

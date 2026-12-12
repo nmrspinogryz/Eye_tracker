@@ -89,14 +89,14 @@ RISK_SUSTAIN_SECONDS = 15.0  # reminder after r stays above threshold this long
 REMINDER_COOLDOWN_SECONDS = 120.0
 
 # --- Overlay appearance ------------------------------------------------------------
-MARKER_DEFAULT = "ring"  # "ring", "heatmap" or "none"; changeable in the control panel
+MARKER_DEFAULT = "area"  # "area", "heatmap" or "none"; changeable in the control panel
 SHOW_ARROWS_DEFAULT = True
-RING_RGB = (125, 185, 160)  # sage, as the heatmap
-RING_EDGE_ALPHA = 170  # 0-255
-RING_FILL_ALPHA = 28  # 0-255: a faint tint, text stays readable
-RING_MIN_RADIUS_PX, RING_MAX_RADIUS_PX = 25.0, 110.0  # @1080p; radius = error estimate, kept within these
-RING_HIDE_AFTER_SECONDS = 0.5  # gaze missing this long: the ring fades out
-RING_FADE_SECONDS = 0.3
+# Soft area: one contour of the recent gaze density, pale green, no outline (THEORY 6).
+AREA_RGB = (125, 185, 160)  # sage, as the heatmap
+AREA_MAX_OPACITY = 0.22
+AREA_DECAY_SECONDS = 0.3  # sample weight exp(-age / this): steadier when longer, slower to follow a jump
+AREA_CONTOUR = (0.35, 0.65)  # share of the peak density: transparent below, full colour above, soft between
+AREA_FULL_SAMPLES = 8.0  # this much recent weight at one spot (~0.3 s of gaze) gives full colour
 HISTORY_SECONDS = 5.0
 HEATMAP_MAX_OPACITY = 0.25
 HEATMAP_COLORS = ((0.0, (110, 170, 190)), (0.55, (125, 185, 160)), (1.0, (215, 200, 150)))
