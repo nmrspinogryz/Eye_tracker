@@ -1,0 +1,10 @@
+# Python environment and caches (recreated by run.bat)
+.venv/
+__pycache__/
+*.pyc
+
+# Editor settings
+.vscode/
+
+# Personal focus settings from older versions (now stored in %APPDATA%)
+focus_baseline.json
