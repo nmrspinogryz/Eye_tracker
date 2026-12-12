@@ -1,19 +1,25 @@
 # Webcam Gaze Heatmap
 
-A Windows prototype that estimates screen gaze from a webcam, then draws a
-translucent, click-through heatmap and movement vectors over the primary
-display. It keeps only the last five seconds of estimates. Camera frames are
-processed locally and are not saved.
+A Windows prototype that estimates screen gaze from a webcam and draws a translucent,
+click-through heatmap and movement arrows over the primary display. From the gaze it
+detects fixations, saccades, blinks and looking away. It then predicts where your next
+fixation will land while you read, and watches for patterns that suggest your focus is
+drifting: a gentle cue when drift looks likely soon, a reminder when it persists.
+
+Camera frames are processed locally. Nothing is saved unless you press **Record session**,
+and recordings stay on your computer.
+
+The mathematics, with every formula the code uses, is in [docs/THEORY.md](docs/THEORY.md).
 
 ## Setup
 
-Needs Windows and **Python 3.12** (MediaPipe's face mesh was removed in newer
-MediaPipe, whose older versions have no wheels for Python 3.13+). Install it
-from python.org with the "py launcher" option ticked.
+Needs Windows and **Python 3.12**. MediaPipe's face mesh was removed in newer MediaPipe
+releases, and the older ones have no wheels for Python 3.13+. Install Python from
+python.org with the "py launcher" option ticked.
 
-**Easiest:** double-click `run.bat`. The first time, it creates a `.venv`
-folder and installs the requirements (needs internet once); afterwards it
-just starts the tracker. Or by hand, from this folder:
+**Easiest:** double-click `run.bat`. The first time, it creates a `.venv` folder and
+installs the requirements (needs internet once); afterwards it just starts the tracker.
+Or by hand, from this folder:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -21,76 +27,84 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe .\gaze_tracker.py
 ```
 
-Nothing is tied to one computer: it picks the first working colour webcam
-(skipping infrared face-login cameras), uses whatever resolution it offers,
-covers the primary screen at its current resolution and display scaling, and
-follows it if that changes (training then restarts, since click positions no
-longer match). To choose a different webcam: `run.bat --camera 1`.
-Focus settings are stored per user in `%APPDATA%\GazeTracker`.
+Nothing is tied to one computer:
 
-### Appearance
+- It picks the first working colour webcam, skipping infrared face-login cameras. To choose another: `run.bat --camera 1`.
+- It covers the primary screen at its current resolution and display scaling, and follows it if that changes. Training then restarts, since old click positions no longer match.
+- Settings and recordings are stored per user in `%APPDATA%\GazeTracker`.
 
-The heatmap uses calm, muted colours (teal, sage, soft sand) and never gets
-more than 25% opaque, so text underneath stays readable. Arrows appear only
-where you have been looking. To adjust, edit near the top of `gaze_tracker.py`:
-`HEATMAP_MAX_OPACITY` (0–1), `HEATMAP_COLORS` and `ARROW_COLOR`.
+## Using it
 
-Allow webcam access if Windows asks. There is no separate calibration: the
-tracker learns from your **left clicks**. When you click, you are almost always
-looking at the cursor, so each click pairs what your eyes looked like (in the
-0.35 s before it) with the cursor position.
+**1. Train by clicking.** There is no separate calibration. When you click, you are
+almost always looking at the cursor, so each left click pairs what your eyes looked like
+(in the 0.35 s before it) with the cursor position.
 
-1. Use the computer normally and **look at what you click**. Spread the clicks
-   around the screen (corners, edges, middle): it only knows regions you have
-   clicked in.
-2. It starts tracking after 12 well-spread clicks, but becomes reliable after
-   roughly 50–100. Every later click keeps refining it. A green ring at the
-   cursor means a click was learned from; grey means it was skipped because
-   your eyes were not visible.
-3. Clicks made without looking (e.g. clicking "Next" while reading elsewhere)
-   are detected and ignored.
-4. Newer clicks count more, so it adapts gradually if you move. After a big
-   change (new seat, new room) use **Reset training** to re-learn quickly.
+- Use the computer normally and **look at what you click**. Spread clicks around the screen: the tracker only knows regions you have clicked in.
+- Tracking starts after 12 well-spread clicks and becomes reliable after roughly 50–100. A green ring at the cursor means the click was used; grey means your eyes were not visible.
+- Clicks made without looking are detected and ignored. Newer clicks count more, so it adapts if you move. After a big change (new seat, new room), use **Reset training**.
 
-### How it works
+**2. Learn your focus baseline.** Click **Learn my focus (2 min)** and study normally.
+This records your own focused pattern and fixes the fixation radius used to measure it
+(both are saved). Until then, default values are used.
 
-MediaPipe only *locates* the eyes. Each eye is cropped from the camera image,
-rotated level and scaled using its corners, shrunk to 32×16 grey pixels and
-brightness-normalised. A weight map emphasises the eye opening, where the iris
-moves, over skin and brows. Both eyes give 1024 numbers per frame.
+**3. Study.** The control panel shows:
 
-These pixel vectors are mapped to the screen by **kernel ridge regression**:
-a new frame is compared with the frames recorded at your past clicks, and the
-estimate is a learned, similarity-weighted blend of those click positions. The
-similarity scale and smoothing strength are re-chosen after every click by
-leave-one-out error. A frame unlike anything seen while clicking (e.g. looking
-far away) gives no estimate and counts as "away".
+- **Focus risk**: how far your recent gaze pattern is from your focused baseline, from five features over the last 30 s (big jumps, time away, dwell duration, blinks, share of line-following moves). It turns orange above the threshold.
+- **Reading model**: how much of your movement follows lines of text, and how well it predicts your next fixation compared with "stay put". Tick **Show predicted next fixation** to see the prediction as a faint dashed ring.
 
-### Focus reminders
+When the risk is rising fast enough to cross the threshold within about 10 s, a soft ring
+marks **where you were last reading** (no sound). If the risk stays above the threshold for
+15 s, a reminder appears (at most every 2 minutes).
 
-Once tracking, the control panel shows a live **Focus** line. It measures
-gaze *movement*, which works even though the absolute gaze position is only
-approximate (a constant offset does not change the distance between
-fixations). Over the last 30 seconds it counts:
+**4. Tell it when you drift (optional, for research).** Press **I drifted** or
+**Ctrl+Alt+M** whenever you notice your mind wandered. Combined with **Record session**,
+this lets the analysis test whether the risk score really rises *before* you notice.
 
-- **big jumps/min**: jumps across more than a quarter of the screen, not
-  counting the sweep back to the next line when reading;
-- **away**: time with your eyes out of view or your gaze well off the screen.
+## Analysing a recording
 
-If either stays above its limit for 15 seconds, you get a reminder (at most
-one every 2 minutes). Click **Learn my focus (2 min)** and study normally to
-set the limits from your own focused pattern; they are saved to
-`focus_baseline.json` and reused next time.
+Press **Record session**, use the tracker, then **Stop recording**. Double-click
+`analyse.bat` (or run `analyse.bat <session folder>`). It writes `analysis\report.md` and
+figures into the session folder, testing the assumptions behind the model on your own data:
 
-Use **Reset training** if your camera, seating position, lighting, or display
-changes a lot. **Stop camera** pauses capture; **Quit** exits and removes the overlay.
+| Section | Question |
+|---|---|
+| 1 Geometry | Does eye-image distance grow with gaze distance, and over what range? |
+| 2 Slow features | Do the slowest-changing directions in the eye images, found without any labels, line up with gaze? |
+| 3 Newton | How fast does frame-by-frame extrapolation error grow with order, compared with the theory? |
+| 4 Events | How long are your dwells, which moves do you make, and how good is the next-fixation prediction? |
+| 5 Focus | Does the risk score rise before your "I drifted" reports? |
+
+## Appearance
+
+The heatmap uses muted colours (teal, sage, soft sand) and never gets more than 25%
+opaque, so text underneath stays readable. Arrows appear only where you have been
+looking. To adjust, edit `gazetrack/config.py`: `HEATMAP_MAX_OPACITY`, `HEATMAP_COLORS`,
+`ARROW_RGBA`. All other tunable constants are there too, grouped by section of
+THEORY.md.
+
+## Code layout
+
+| Path | Contents |
+|---|---|
+| `gaze_tracker.py`, `run.bat` | start the app |
+| `gazetrack/representation.py` | eye images → aligned, normalised 1024-number vectors |
+| `gazetrack/mapping.py` | kernel ridge regression from vectors to screen positions |
+| `gazetrack/filtering.py` | One Euro smoothing |
+| `gazetrack/events.py` | fixations, saccades, blinks, away periods |
+| `gazetrack/reading.py` | next-fixation prediction |
+| `gazetrack/focus.py` | focus features, baseline, risk, trend, cues and reminders |
+| `gazetrack/pipeline.py` | the whole chain, without any UI |
+| `gazetrack/camera.py`, `overlay.py`, `app.py` | webcam thread, overlay, control panel |
+| `gazetrack/recording.py`, `analysis/`, `analyse.bat` | session files and offline analysis |
+| `gazetrack/simulation.py` | synthetic eyes and reader, for tests |
+| `tests/` | `.venv\Scripts\python -m unittest discover -s tests -t .` |
 
 ## Limitations
 
-This is an experimental, approximate gaze estimator—not a medical, diagnostic,
-or dependable attention tracker. Webcam gaze depends on camera placement,
-lighting, glasses, head movement, and calibration quality. The heatmap is a
-relative density visualization, not a statistically calibrated probability.
-The reminder is triggered by sustained dispersion in recent gaze estimates; it
-can be wrong and should not be used to judge attention or productivity. The
-prototype overlays only the primary display.
+This is an experimental, approximate gaze estimator, not a medical, diagnostic or
+dependable attention tracker.
+
+- Webcam gaze depends on camera placement, lighting, glasses and head movement. Typical accuracy is a few centimetres on screen, so individual words are below its resolution: what it calls a fixation is a cluster of word fixations.
+- The focus risk measures gaze *patterns*. Its assumptions (longer dwells, more blinks and less line-following when the mind wanders) come from reading research and are only hypotheses for you until a recording with self-reports supports them.
+- The results quoted in THEORY.md come from simulated eyes, not people.
+- Only the primary display is covered. It runs on Windows only.

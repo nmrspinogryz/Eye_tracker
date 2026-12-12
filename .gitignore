@@ -6,5 +6,3 @@ __pycache__/
 # Editor settings
 .vscode/
 
-# Personal focus settings from older versions (now stored in %APPDATA%)
-focus_baseline.json

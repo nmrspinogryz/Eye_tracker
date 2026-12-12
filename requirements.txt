@@ -4,3 +4,5 @@ mediapipe==0.10.21
 numpy>=1.26,<2
 opencv-python>=4.8
 PyQt5>=5.15
+# Figures for the offline analysis (analyse.bat).
+matplotlib>=3.8
