@@ -10,10 +10,11 @@ try:
     import PyQt5  # noqa: F401
 except ImportError as exc:
     raise SystemExit(
-        "Missing dependency. Install the packages with: python -m pip install -r requirements.txt"
+        f"Missing dependency ({exc}). Install the packages with: "
+        "python -m pip install -r requirements.txt"
     ) from exc
 
-from gazetrack.app import main
+from gazetrack.ui.app import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

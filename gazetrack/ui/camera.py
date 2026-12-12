@@ -13,12 +13,58 @@ import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtGui import QImage
 
-from . import config as C
-from .representation import EyeObservation, observe
+from .. import config as C
+from ..core.representation import LEFT_EYE, RIGHT_EYE, CornerSmoother, EyeObservation, observe, patch_image, patch_outline
+
+PREVIEW_W, PREVIEW_H = 400, 225
+# FaceMesh iris landmarks (with refine_landmarks): centre, then four rim points.
+IRISES = ((468, 469, 470, 471, 472), (473, 474, 475, 476, 477))
+GREEN, ORANGE, RED = (120, 200, 140), (60, 160, 240), (80, 80, 230)  # BGR
+
+
+def _qimage(rgb: np.ndarray) -> QImage:
+    rgb = np.ascontiguousarray(rgb)
+    if rgb.ndim == 2:
+        return QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format_Grayscale8).copy()
+    return QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format_RGB888).copy()
+
+
+def annotate(frame: np.ndarray, points: np.ndarray | None, observation: EyeObservation) -> np.ndarray:
+    """Preview with the eye detection drawn on: the sampled region of each eye,
+    corners and lids, and the iris. Green: eyes used; orange: closed; red: no face."""
+    scale = PREVIEW_W / frame.shape[1]
+    preview = cv2.resize(frame, (PREVIEW_W, int(round(frame.shape[0] * scale))))
+    if points is None:
+        _label(preview, "no face found", RED)
+        return preview
+    colour = GREEN if observation.features is not None else ORANGE
+    p = points * scale
+    for (c1, c2), (upper, lower) in (LEFT_EYE, RIGHT_EYE):
+        box = patch_outline(points[c1], points[c2]) * scale
+        cv2.polylines(preview, [box.astype(np.int32)], True, colour, 1, cv2.LINE_AA)
+        for index in (c1, c2, upper, lower):
+            cv2.circle(preview, tuple(np.round(p[index]).astype(int)), 1, colour, -1, cv2.LINE_AA)
+    if observation.features is not None:
+        for centre, *rim in IRISES:
+            radius = float(np.mean([np.linalg.norm(p[r] - p[centre]) for r in rim]))
+            cv2.circle(preview, tuple(np.round(p[centre]).astype(int)), max(1, int(round(radius))), (230, 220, 120), 1, cv2.LINE_AA)
+    label = "eyes tracked" if observation.features is not None else "eyes closed / too small"
+    if observation.openness is not None:
+        label += f"  openness {observation.openness:.2f}"
+    _label(preview, label, colour)
+    return preview
+
+
+def _label(image: np.ndarray, text: str, colour: tuple) -> None:
+    """Text on a dark strip, readable on any background."""
+    (w, h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+    cv2.rectangle(image, (4, 4), (12 + w, 12 + h), (35, 32, 32), -1)
+    cv2.putText(image, text, (8, 8 + h), cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
 
 
 class CameraWorker(QThread):
-    frame_ready = pyqtSignal(QImage)
+    frame_ready = pyqtSignal(QImage)  # annotated preview
+    eyes_ready = pyqtSignal(QImage)  # the two eye patches the model sees
     observation_ready = pyqtSignal(object)  # EyeObservation
     error_occurred = pyqtSignal(str)
 
@@ -94,6 +140,7 @@ class CameraWorker(QThread):
                 min_detection_confidence=0.55,
                 min_tracking_confidence=0.55,
             ) as face_mesh:
+                corners = CornerSmoother()  # restarts by itself after a gap of 0.3 s
                 while self._running:
                     ok, frame = camera.read()
                     if not ok:
@@ -102,21 +149,21 @@ class CameraWorker(QThread):
                     timestamp = time.monotonic()
                     frame = cv2.flip(frame, 1)
                     result = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    points = None
                     if result.multi_face_landmarks:
                         height, width = frame.shape[:2]
-                        points = np.array(
-                            [(p.x * width, p.y * height) for p in result.multi_face_landmarks[0].landmark]
+                        points = corners(
+                            np.array([(p.x * width, p.y * height) for p in result.multi_face_landmarks[0].landmark]),
+                            timestamp,
                         )
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        self.observation_ready.emit(observe(points, gray, timestamp))
+                        observation = observe(points, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), timestamp)
                     else:
-                        self.observation_ready.emit(EyeObservation(timestamp, None, None))
-
-                    preview = cv2.cvtColor(cv2.resize(frame, (320, 180)), cv2.COLOR_BGR2RGB)
-                    image = QImage(
-                        preview.data, preview.shape[1], preview.shape[0], preview.strides[0], QImage.Format_RGB888
-                    ).copy()
-                    self.frame_ready.emit(image)
+                        observation = EyeObservation(timestamp, None, None)
+                    self.observation_ready.emit(observation)
+                    preview = annotate(frame, points, observation)
+                    self.frame_ready.emit(_qimage(cv2.cvtColor(preview, cv2.COLOR_BGR2RGB)))
+                    if observation.features is not None:
+                        self.eyes_ready.emit(_qimage(patch_image(observation.features)))
         except Exception as exc:
             self.error_occurred.emit(f"Camera processing failed: {exc}")
         finally:

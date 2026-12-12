@@ -8,12 +8,8 @@ tuned on a 1920x1080 screen and are multiplied by the screen's pixel scale
 from __future__ import annotations
 
 import math
-import os
-from pathlib import Path
 
 REFERENCE_DIAGONAL = math.hypot(1920, 1080)
-SETTINGS_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "GazeTracker"
-SESSIONS_DIR = SETTINGS_DIR / "sessions"
 
 # --- Camera -----------------------------------------------------------------
 CAMERA_WIDTH, CAMERA_HEIGHT = 1280, 720
@@ -31,7 +27,8 @@ CLICK_EYE_WINDOW_SECONDS = 0.35  # eye frames before a click that describe it
 MIN_CLICK_INTERVAL_SECONDS = 0.25  # double-clicks count once
 MIN_CLICK_FRAMES = 2
 MIN_TRAINING_CLICKS = 12
-MAX_TRAINING_CLICKS = 200
+MAX_TRAINING_CLICKS = 200  # over this, the most crowded pair of the oldest event goes
+TRIM_CROWDING_FRACTION = 0.08  # crowding kernel width, share of the screen diagonal
 CLICK_HALF_LIFE = 40.0  # clicks; weight 0.5 ** (age / half-life)
 MIN_CLICK_SPREAD = (0.4, 0.3)  # share of screen width / height clicks must span
 BANDWIDTH_FACTORS = (0.5, 0.75, 1.0, 1.5)  # times the median inter-click distance
@@ -43,11 +40,29 @@ NOVELTY_FACTOR = 10.0  # no estimate if nearest training distance^2 > this x typ
 ERROR_FLOOR_PX = 35.0  # reported error never below this @1080p
 ERROR_LOO_FACTOR = 1.5  # reported error = this x median LOO error
 
+# Quick calibration (2.1b): flashing targets instead of clicks, at start-up.
+CALIBRATION_GRID = (14, 9)  # columns, rows: an even grid, 126 targets, visited in snake order
+CALIBRATION_MARGIN = (0.04, 0.05)  # share of width / height kept clear at the edges
+CALIBRATION_INTRO_SECONDS = 2.0
+CALIBRATION_SETTLE_SECONDS = 0.15  # ignored while the eyes make the short, expected step and land
+CALIBRATION_SAMPLE_SECONDS = 0.25  # recorded per target (~7 frames at 30 fps)
+CALIBRATION_ROW_SETTLE_SECONDS = 0.35  # extra settle at the start of each row (and the first target)
+CALIBRATION_CAMERA_LAG_SECONDS = 0.08  # frames are stamped when read, about this long after capture
+CALIBRATION_MIN_FRAMES = 3
+
 # --- 3. Filtering (One Euro) ----------------------------------------------------
 ONE_EURO_MIN_CUTOFF_HZ = 0.6
 ONE_EURO_BETA = 0.004  # s/px
 ONE_EURO_DERIVATIVE_CUTOFF_HZ = 1.0
 ONE_EURO_MAX_GAP_SECONDS = 0.5  # restart the filter after a longer gap
+
+# Eye-corner landmarks (alignment, THEORY 1.1): they move with the head, not with gaze,
+# so smoothing them does not delay gaze. Kept gentle: stronger settings lagged behind
+# head movement and misaligned the patch. Speeds are in camera pixels per second.
+CORNER_MIN_CUTOFF_HZ = 0.4  # head still: halves the ~1.6 px landmark wobble
+CORNER_BETA = 0.06  # s/px: at 50 px/s the cutoff is 0.4 + 0.06 * 50 = 3.4 Hz
+CORNER_DERIVATIVE_CUTOFF_HZ = 1.0
+CORNER_MAX_GAP_SECONDS = 0.3
 
 # --- 4. Events (fixations, saccades, blinks, away) -------------------------------
 FIXATION_NOISE_FACTOR = 2.5  # fixation radius = max(this x error, ...)
@@ -61,23 +76,15 @@ LARGE_JUMP_FRACTION = 0.25  # of the screen diagonal
 RETURN_SWEEP_MIN_DX = 0.15  # leftward, share of screen width
 RETURN_SWEEP_MAX_DY = 0.08  # share of screen height
 
-# --- 5. Reading model (next fixation) ---------------------------------------------
-READING_MEMORY = 40  # fixations the reading statistics remember (forgetting horizon)
-READING_PRIOR_COUNT = 1.0  # Dirichlet pseudo-count per transition type
-READING_MIN_TRANSITIONS = 6  # before predictions are made
-
-# --- 6. Focus (features, baseline, lapse risk) ------------------------------------
+# --- 5. Focus (features, automatic baseline, lapse risk) ---------------------------
 FOCUS_WINDOW_SECONDS = 30.0
 FOCUS_MIN_SPAN_SECONDS = 10.0
 FOCUS_SAMPLE_SECONDS = 1.0
-BASELINE_SECONDS = 120.0
-RISK_THRESHOLD = 1.4  # r above this: drifting (see THEORY.md 6.3)
+BASELINE_WINDOW_SECONDS = 600.0  # baseline = median of the last 10 minutes
+BASELINE_MIN_SECONDS = 120.0  # no reminders before this much data
+RISK_THRESHOLD = 1.4  # r above this: drifting (see THEORY.md 5.3)
 RISK_SUSTAIN_SECONDS = 15.0  # reminder after r stays above threshold this long
 REMINDER_COOLDOWN_SECONDS = 120.0
-TREND_WINDOW_SECONDS = 20.0  # least-squares trend of r over this window
-CUE_HORIZON_SECONDS = 10.0  # gentle cue if r is predicted to cross within this
-CUE_MIN_T = 2.0  # slope must be this many standard errors above zero
-CUE_COOLDOWN_SECONDS = 60.0
 
 # --- Overlay appearance ------------------------------------------------------------
 HISTORY_SECONDS = 5.0

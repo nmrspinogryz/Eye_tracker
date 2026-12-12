@@ -21,7 +21,7 @@ from typing import Optional, Union
 
 import numpy as np
 
-from . import config as C
+from .. import config as C
 
 
 class SaccadeKind(str, enum.Enum):
@@ -30,6 +30,10 @@ class SaccadeKind(str, enum.Enum):
     RETURN = "return"  # long leftward sweep to the next line
     LARGE = "large"  # more than a quarter of the screen diagonal, not a return
     OTHER = "other"  # vertical or diagonal moves
+
+
+# Moves that follow a line of text (used by the reading feature, THEORY 5.1).
+LINE_KINDS = (SaccadeKind.FORWARD, SaccadeKind.REGRESSION, SaccadeKind.RETURN)
 
 
 @dataclass(frozen=True)
@@ -56,9 +60,6 @@ class Saccade:
     target: tuple[float, float]
     kind: SaccadeKind
 
-    @property
-    def vector(self) -> np.ndarray:
-        return np.subtract(self.target, self.origin)
 
 
 @dataclass(frozen=True)
@@ -106,9 +107,6 @@ class EventDetector:
         """rho = max(2.5 * error, 0.035 * diagonal), unless a radius was fixed."""
         self.radius = max(C.FIXATION_NOISE_FACTOR * error_px, C.FIXATION_MIN_RADIUS_FRACTION * self.diagonal)
 
-    def set_radius(self, radius_px: float) -> None:
-        self.radius = float(radius_px)
-
     def reset(self) -> None:
         # Current fixation candidate.
         self.centre: Optional[np.ndarray] = None
@@ -120,11 +118,6 @@ class EventDetector:
         # Missing gaze (blink or away) and closed eyes.
         self.missing_since: Optional[float] = None
         self.closed_since: Optional[float] = None
-        self.last_time: Optional[float] = None
-
-    @property
-    def current_centre(self) -> Optional[np.ndarray]:
-        return None if self.centre is None else self.centre.copy()
 
     def on_screen(self, point: np.ndarray) -> bool:
         m = C.OFF_SCREEN_MARGIN
@@ -138,7 +131,6 @@ class EventDetector:
 
     def update(self, timestamp: float, gaze: Optional[np.ndarray], openness: Optional[float]) -> list[Event]:
         events: list[Event] = []
-        self.last_time = timestamp
         self._update_blink(timestamp, openness, events)
         if gaze is None or not self.on_screen(gaze):
             if self.missing_since is None:
@@ -151,12 +143,6 @@ class EventDetector:
                 self.previous_fixation = None  # no saccade across an away period
                 events.append(Away(gap_start, timestamp))
         self._add_point(np.asarray(gaze, dtype=np.float64), timestamp, events)
-        return events
-
-    def flush(self) -> list[Event]:
-        """Close the open fixation (end of a recording)."""
-        events: list[Event] = []
-        self._close_fixation(events)
         return events
 
     # -- 4.3 blinks -------------------------------------------------------------------

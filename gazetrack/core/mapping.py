@@ -16,7 +16,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import config as C
+from .. import config as C
 
 
 def squared_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -33,18 +33,13 @@ class GazeMapper:
         self.bandwidth = 1.0
         self.ridge = 0.01
         self.train_features = np.zeros((0, 0))
-        self.keep = np.zeros(0, dtype=bool)  # which of the given clicks were used
-        self.loo_residuals = np.zeros((0, 2))
+        self.keep = np.zeros(0, dtype=bool)  # which of the given pairs were used
         self.novelty_d2 = math.inf
         self.error_px = C.ERROR_FLOOR_PX
 
     @property
     def trained(self) -> bool:
         return self.alpha is not None
-
-    @property
-    def inliers(self) -> int:
-        return int(self.keep.sum())
 
     # -- linear algebra (2.4) -------------------------------------------------------
     @staticmethod
@@ -117,7 +112,7 @@ class GazeMapper:
         self.train_features = features[keep]
         self.alpha, self.offset = alpha, offset
         self.bandwidth, self.ridge = bandwidth, ridge
-        self.keep, self.loo_residuals = keep, loo
+        self.keep = keep
         self.error_px = max(
             C.ERROR_FLOOR_PX * self.pixel_scale,
             C.ERROR_LOO_FACTOR * float(np.median(np.linalg.norm(loo, axis=1))),
@@ -133,15 +128,7 @@ class GazeMapper:
             return None
         return np.exp(-d2 / (2.0 * self.bandwidth**2)) @ self.alpha + self.offset
 
-    def predict_many(self, features: np.ndarray) -> np.ndarray:
-        """Rows of predictions for many vectors; NaN rows where novel (for analysis)."""
-        d2 = squared_distances(np.asarray(features, dtype=np.float64), self.train_features)
-        out = np.exp(-d2 / (2.0 * self.bandwidth**2)) @ self.alpha + self.offset
-        out[d2.min(axis=1) > self.novelty_d2] = np.nan
-        return out
 
-
-def recency_weights(count: int, half_life: float = C.CLICK_HALF_LIFE) -> np.ndarray:
-    """w_i = 0.5 ** (age_i / half-life), age 0 for the newest of `count` clicks (eq. 2.1)."""
-    age = np.arange(count)[::-1]
-    return 0.5 ** (age / half_life)
+def recency_weights(ages: np.ndarray, half_life: float = C.CLICK_HALF_LIFE) -> np.ndarray:
+    """w_i = 0.5 ** (a_i / half-life), a_i = training events since pair i arrived (eq. 2.1)."""
+    return 0.5 ** (np.asarray(ages, dtype=np.float64) / half_life)

@@ -1,4 +1,4 @@
-"""Click-through translucent overlay: heatmap, movement arrows, cues and reminders."""
+"""Click-through translucent overlay: heatmap, movement arrows and reminders."""
 
 from __future__ import annotations
 
@@ -14,10 +14,9 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PyQt5.QtWidgets import QApplication, QWidget
 
-from . import config as C
+from .. import config as C
 
 ARROW_COLOR = QColor(*C.ARROW_RGBA)
-CUE_SECONDS = 4.0
 REMINDER_SECONDS = 5.0
 
 
@@ -43,9 +42,6 @@ class HeatmapOverlay(QWidget):
         self.samples: deque[GazeSample] = deque()
         self.click_marks: deque[tuple[float, float, float, bool]] = deque(maxlen=20)
         self.reminder_until = 0.0
-        self.cue: Optional[tuple[float, float, float]] = None  # x, y, start
-        self.prediction: Optional[tuple[float, float]] = None
-        self.show_prediction = False
         self.error_px = 40.0
         self._screen: Optional[object] = None
         QApplication.instance().primaryScreenChanged.connect(lambda _s: self._follow_primary_screen())
@@ -81,11 +77,6 @@ class HeatmapOverlay(QWidget):
         self.update()
         QApplication.beep()
 
-    def show_cue(self, x: float, y: float) -> None:
-        """Gentle cue: a soft ring where you were last reading (no sound)."""
-        self.cue = (x, y, time.monotonic())
-        self.update()
-
     # -- painting -----------------------------------------------------------------------
     def paintEvent(self, _event: object) -> None:
         painter = QPainter(self)
@@ -100,13 +91,6 @@ class HeatmapOverlay(QWidget):
             painter.drawImage(heatmap[1], heatmap[0])
         self._draw_vector_field(painter, now)
         self._draw_click_marks(painter, now)
-        if self.show_prediction and self.prediction is not None:
-            pen = QPen(QColor(205, 225, 215, 110), 1.5, Qt.DashLine)
-            painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
-            r = 14 * self.pixel_scale
-            painter.drawEllipse(QPointF(*self.prediction), r, r)
-        self._draw_cue(painter, now)
         if now < self.reminder_until:
             box = QRectF(self.width() / 2 - 240, 32, 480, 58)
             painter.setPen(Qt.NoPen)
@@ -130,26 +114,8 @@ class HeatmapOverlay(QWidget):
             painter.setPen(QPen(color, 2.5))
             painter.drawEllipse(QPointF(x, y), 10 + 30 * age, 10 + 30 * age)
 
-    def _draw_cue(self, painter: QPainter, now: float) -> None:
-        if self.cue is None:
-            return
-        x, y, start = self.cue
-        age = now - start
-        if age > CUE_SECONDS:
-            self.cue = None
-            return
-        # Fade in, hold, fade out; a slow "breathing" radius.
-        fade = min(1.0, age / 0.6, (CUE_SECONDS - age) / 0.8)
-        radius = (34 + 6 * math.sin(age * 2.5)) * self.pixel_scale
-        painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor(125, 185, 160, int(150 * fade)), 3))
-        painter.drawEllipse(QPointF(x, y), radius, radius)
-        painter.setPen(QColor(90, 140, 120, int(200 * fade)))
-        painter.setFont(QFont("Segoe UI", 10))
-        painter.drawText(QPointF(x + radius + 6, y + 4), "you were here")
-
     def _render_heatmap(self, now: float) -> Optional[tuple[QImage, QRectF]]:
-        """Gaze density on a coarse grid, blurred, coloured, opacity capped (THEORY 9)."""
+        """Gaze density on a coarse grid, blurred, coloured, opacity capped (THEORY 6)."""
         if not self.samples:
             return None
         cell = C.HEATMAP_CELL_PX
@@ -176,7 +142,7 @@ class HeatmapOverlay(QWidget):
         return image, QRectF(0, 0, grid_w * cell, grid_h * cell)
 
     def _draw_vector_field(self, painter: QPainter, now: float) -> None:
-        """Nadaraya-Watson average of recent gaze steps on a 12x7 grid (THEORY 9)."""
+        """Nadaraya-Watson average of recent gaze steps on a 12x7 grid (THEORY 6)."""
         if len(self.samples) < 2:
             return
         points = np.array([(s.x, s.y) for s in self.samples])

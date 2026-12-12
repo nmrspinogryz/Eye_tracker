@@ -5,15 +5,12 @@ of the `gazetrack` package and the equation references in their docstrings.
 
 | § | Module | Question it answers |
 |---|---|---|
-| 1 | `representation.py` | How is a camera frame turned into a vector? |
-| 2 | `mapping.py` | How is that vector mapped to a screen position? |
-| 3 | `filtering.py` | How is the estimate smoothed? |
-| 4 | `events.py` | Which samples form fixations, saccades, blinks, away periods? |
-| 5 | `reading.py` | Where will the next fixation land? |
-| 6 | `focus.py` | Is focus drifting, and is it about to? |
-| 7 | `recording.py` | What is stored for offline analysis? |
-| 8 | `analysis/` | Do the assumptions of §1–§6 hold on real data? |
-| 9 | `overlay.py` | What is drawn? |
+| 1 | `core/representation.py` | How is a camera frame turned into a vector? |
+| 2 | `core/mapping.py`, `ui/calibration.py` | How is that vector mapped to a screen position? |
+| 3 | `core/filtering.py` | How is the estimate smoothed? |
+| 4 | `core/events.py` | Which samples form fixations, saccades, blinks, away periods? |
+| 5 | `core/focus.py` | Is focus drifting? |
+| 6 | `ui/overlay.py` | What is drawn? |
 
 **Notation.** The screen is $W\times H$ pixels with diagonal $L=\sqrt{W^2+H^2}$. Pixel thresholds
 tuned on a 1080p screen are multiplied by the pixel scale $\kappa = L/\sqrt{1920^2+1080^2}$. Camera
@@ -26,7 +23,8 @@ $[z]_+=\max(0,z)$. All constants are in `gazetrack/config.py`.
 
 ### 1.1 Alignment
 
-FaceMesh gives the two corners $\mathbf a,\mathbf b$ of each eye in frame pixels. Let
+FaceMesh gives the two corners $\mathbf a,\mathbf b$ of each eye in frame pixels, ordered so that
+$a_x\le b_x$ (the patch is then upright). Let
 
 $$
 \mathbf c=\tfrac12(\mathbf a+\mathbf b),\qquad w=\lVert\mathbf b-\mathbf a\rVert,\qquad
@@ -49,6 +47,18 @@ gives the patch $P_e\in\mathbb R^{H_p\times W_p}$, $W_p\times H_p=32\times16$.
 > interpolation error and landmark noise. Yaw and pitch of the head are *not* similarities and are
 > not removed.
 
+**Smoothing the corners.** Landmark noise in $\mathbf a,\mathbf b$ shifts the whole patch, which changes
+every component of $\mathbf x$ at once. The corners move with the head, whereas gaze moves the iris
+*inside* the patch, so the corners (and only they) are passed through the One Euro filter (3.1) before
+(1.1). The filter runs on the stacked vector of all eight corner coordinates, so $\lVert\mathbf v\rVert$ in
+(3.1) is the combined speed of the four corners, in camera pixels per second; $f_{\min}=0.4$ Hz,
+$\beta=0.06$ s/px, $f_d=1$ Hz, restarting after gaps over 0.3 s. To the extent that the corner landmarks
+do not follow the iris, gaze is not delayed by this. Head movement is followed with a small lag, which
+is why the filter is kept gentle. On one recording with the head moving it halved corner wobble
+(1.6 → 0.9 px per frame) but reduced the frame-to-frame change of $\mathbf x$ by only about 5%, so
+landmark wobble is a minor share of the noise in $\mathbf x$. Stronger smoothing made $\mathbf x$ less
+stable by misaligning the patch during head movement.
+
 ### 1.2 Weight map
 
 $$
@@ -70,16 +80,31 @@ $$
 \tag{1.3}
 $$
 
-> **Proposition 1.1 (constant norm).** $\lVert\mathbf x_e\rVert^2=\sum m=:E_e$ for every patch, so
+> **Proposition 1.1 (constant norm, zero mean).** $\langle\mathbf x_e,\sqrt m\rangle=0$ and
+> $\lVert\mathbf x_e\rVert^2=\sum m=:E_e$ for every patch (exactly, up to the $10^{-6}$ the code adds to
+> $\sigma$ to avoid division by zero), so
 > $\lVert\mathbf x\rVert^2=2E_e=:E$. Consequently, for any two frames,
 > $$\lVert\mathbf a-\mathbf b\rVert^2 = 2E\,\big(1-\cos(\mathbf a,\mathbf b)\big),\qquad \langle\mathbf a,\mathbf b\rangle=E\cos(\mathbf a,\mathbf b),$$
 > so Euclidean distance, cosine similarity and dot product order pairs identically.
 >
-> *Proof.* $\lVert\mathbf x_e\rVert^2=\sum m\,(P-\mu)^2/\sigma^2=\sigma^2\sum m/\sigma^2$.
+> *Proof.* $\langle\mathbf x_e,\sqrt m\rangle=\sum m\,(P-\mu)/\sigma=0$ by the definition of $\mu$, and
+> $\lVert\mathbf x_e\rVert^2=\sum m\,(P-\mu)^2/\sigma^2=\sigma^2\sum m/\sigma^2$.
 > Then expand $\lVert\mathbf a-\mathbf b\rVert^2=\lVert\mathbf a\rVert^2+\lVert\mathbf b\rVert^2-2\langle\mathbf a,\mathbf b\rangle$. ∎
 
 > **Proposition 1.2 (photometric invariance).** $P\mapsto\alpha P+\beta$ with $\alpha>0$ leaves
 > $\mathbf x_e$ unchanged: $\mu\mapsto\alpha\mu+\beta$ and $\sigma\mapsto\alpha\sigma$.
+
+> **Proposition 1.3 (combining frames).** Every valid eye vector lies on
+> $\mathcal S_e=\{\mathbf y:\langle\mathbf y,\sqrt m\rangle=0,\ \lVert\mathbf y\rVert^2=E_e\}$, a sphere of radius
+> $\sqrt{E_e}$ in a hyperplane. A coordinate-wise median of several frames is robust to a stray frame but
+> lies off $\mathcal S_e$ (shorter, and not exactly zero-mean). Its nearest point on $\mathcal S_e$ is
+> $$\operatorname{cons}(\mathbf y)=\sqrt{E_e}\,\frac{\mathbf y-\langle\mathbf y,\mathbf u\rangle\mathbf u}{\lVert\mathbf y-\langle\mathbf y,\mathbf u\rangle\mathbf u\rVert},\qquad \mathbf u=\frac{\sqrt m}{\sqrt{E_e}},\tag{1.5}$$
+> applied to each eye half of the median. Training vectors (§2.1) are formed this way, so they lie on
+> the same set as live frames.
+>
+> *Proof.* For $\mathbf z\in\mathcal S_e$, $\lVert\mathbf z-\mathbf y\rVert^2=\lVert\mathbf z-\mathbf y_\perp\rVert^2+\langle\mathbf y,\mathbf u\rangle^2$, where $\mathbf y_\perp$
+> is the projection onto the hyperplane, because $\mathbf z\perp\mathbf u$. On a sphere about the origin of that
+> hyperplane, the point nearest to $\mathbf y_\perp\neq\mathbf 0$ is $\sqrt{E_e}\,\mathbf y_\perp/\lVert\mathbf y_\perp\rVert$. ∎
 
 The squared distance is the weighted pixel distance
 $\lVert\mathbf x_1-\mathbf x_2\rVert^2=\sum_{u,v} m(u,v)\,\big(\tilde P_1-\tilde P_2\big)^2$, where $\tilde P=(P-\mu)/\sigma$.
@@ -102,28 +127,22 @@ $$
 For $\delta\ll\ell$ the distance is $\propto\delta^2$, so it is meaningful. For $\delta\gtrsim2\ell$ it
 saturates: all large shifts look equally far. Frames therefore lie on a curved, low-dimensional
 manifold (about 2 gaze dimensions plus eyelid, head pose and lighting), and straight-line distance
-follows it only locally. This is why §2 uses a local (RBF) kernel. Tested in §8.1.
+follows it only locally. This is why §2 uses a local (RBF) kernel.
 
 ### 1.5 Temporal continuity (hypothesis H2)
 
 $\mathbb E\lVert\mathbf x_{t+1}-\mathbf x_t\rVert^2\ll\mathbb E\lVert\mathbf x_t-\mathbf x_{t'}\rVert^2$
 for random $t,t'$. Gaze is held for hundreds of milliseconds and the camera samples every 33 ms.
-Tested in §8.1.
 
-### 1.6 Slow features (hypothesis H3)
-
-If gaze is the slowest structured cause of image change, the solutions of Slow Feature Analysis
-(§8.2) recover gaze coordinates without any labels, up to an invertible map. Lighting and posture
-drift are also slow, so H3 can fail. §8.2 measures it.
-
-### 1.7 Eye openness
+### 1.6 Eye openness
 
 $$
 o_t=\frac12\sum_{e}\frac{\lVert\text{upper lid}_e-\text{lower lid}_e\rVert}{w_e}.
-\tag{1.7}
+\tag{1.6}
 $$
 
-If $o_t<0.14$ for either eye, $\mathbf x_t$ is undefined: the eye is closed.
+If $o_t<0.14$ for either eye, $\mathbf x_t$ is undefined: the eye is closed. If either eye is narrower
+than 8 camera pixels (too far away), the frame is treated as having no face.
 
 ---
 
@@ -134,13 +153,47 @@ If $o_t<0.14$ for either eye, $\mathbf x_t$ is undefined: the eye is closed.
 At a left click at time $\tau_i$ and cursor position $\mathbf s_i$:
 
 $$
-\mathbf x_i=\operatorname{median}\{\mathbf x_t:\ \tau_i-0.35\,\mathrm s\le t\le\tau_i\}\ \ \text{(per coordinate, at least 2 frames)},\qquad
+\mathbf x_i=\operatorname{cons}\big(\operatorname{median}\{\mathbf x_t:\ \tau_i-0.35\,\mathrm s\le t\le\tau_i\}\big)\ \ \text{(per coordinate, at least 2 frames)},\qquad
 w_i=2^{-a_i/40},
 \tag{2.1}
 $$
 
-where $a_i$ is the click's age in clicks (0 = newest). At most 200 clicks are kept. Fitting starts at
-12 clicks covering at least 40% of $W$ and 30% of $H$.
+with cons from (1.5). The age $a_i$ counts *training events* since pair $i$ arrived (0 = newest). A click
+is one event; a whole quick calibration (§2.1b) is one event, so its pairs share one age and one weight.
+(Counting each calibration pair as its own event would weight the last row of targets about 9× more than
+the first, for no reason but the order they were shown in.)
+
+At most 200 pairs are kept. Over that, a pair of the oldest event is dropped: the one in the most
+crowded part of the screen, maximising $c_i=\sum_{j\ne i}e^{-\lVert\mathbf s_i-\mathbf s_j\rVert^2/2\sigma^2}$ with
+$\sigma=0.08L$. This keeps calibration points where clicks are sparse (typically the screen edges) and
+drops them where clicks already cover the screen. Fitting starts at 12 pairs covering at least 40% of
+$W$ and 30% of $H$.
+
+### 2.1b Training pairs from quick calibration
+
+At start-up (and on request) a target steps through the centres $\mathbf q_m$ of an even $14\times9$ grid
+covering the screen minus 4–5% margins ($M=126$ targets), in snake order: left to right along the first
+row, right to left along the next, and so on. Every step is one cell to a place the user can predict, so
+the eyes move almost without the ~200 ms reaction delay of an unexpected target, and short steps land
+precisely. A faint ring marks the next target, which matters at row ends.
+
+Target $m$ appears at $t_m$ and is held for a settle time $\tau_m$ ($0.15$ s; $0.50$ s for the first target
+of a row) plus a sampling window of $0.25$ s. Frames are time-stamped when read, about $\ell=0.08$ s
+after capture, so the window is shifted by $\ell$:
+
+$$
+\mathbf x_m=\operatorname{cons}\big(\operatorname{median}\{\mathbf x_t:\ t_m+\tau_m+\ell\le t\le t_m+\tau_m+0.25\,\mathrm s+\ell\}\big),\qquad \text{pair }(\mathbf x_m,\mathbf q_m)\ \text{if at least 3 frames}.
+\tag{2.1b}
+$$
+
+At 30 frames/s this is about 7 frames per target, and the whole sequence takes about 55 s. Reversing
+direction on every row means any lag of the eyes behind the target pulls left on half the rows and
+right on the other half. Neighbouring rows have opposite biases, and the kernel of §2.2 averages over
+several rows, so the bias largely cancels locally rather than shifting the whole map.
+
+These pairs join the click pairs of (2.1) as one training event and are otherwise treated like clicks.
+A missed target is rejected by (2.6) like a click made without looking. As clicks accumulate, the
+recency weights $w_i$ let them gradually take over from the calibration.
 
 ### 2.2 Model
 
@@ -189,8 +242,10 @@ This costs one $O(n^3)$ eigendecomposition per bandwidth $h$, then $O(n^2)$ per 
 > prediction for click $i$ from the fit without click $i$ satisfies
 > $$\mathbf e_i:=\hat{\mathbf s}_{-i}(\mathbf x_i)-\mathbf s_i=-\frac{\boldsymbol\alpha_i}{(A^{-1})_{ii}}.\tag{2.5}$$
 >
-> This is the standard identity for ridge-type smoothers. `tests/test_mapping.py` checks it against
-> brute-force refitting to $10^{-6}$.
+> Here "the fit without click $i$" keeps $\mathbf b$ and the other diagonal entries $\Delta_{jj}$ unchanged.
+> This is the standard leave-one-out identity for Gaussian-process and kernel ridge predictors
+> (Rasmussen & Williams, 2006, eq. 5.12). It was checked against brute-force refitting, with recency
+> weights, to $10^{-12}$.
 
 $(h,\lambda)$ is chosen from $h\in\{0.5,0.75,1,1.5\}\times\operatorname{median}_{i\neq j}\lVert\mathbf x_i-\mathbf x_j\rVert$ and
 $\lambda\in\{0.003,0.01,0.03,0.1\}$ by minimising $\operatorname{median}_i\lVert\mathbf e_i\rVert$. The median
@@ -208,8 +263,10 @@ $$
 
 and stop when $\mathcal K$ is unchanged or fewer than 6 clicks remain. $(h,\lambda)$ is then
 reselected on $\mathcal K$. The reported accuracy is
-$\hat e=\max\!\big(35\kappa,\ 1.5\operatorname{median}_{i\in\mathcal K}\lVert\mathbf e_i\rVert\big)$, which is
-honest because every click is judged by a fit that did not see it.
+$\hat e=\max\!\big(35\kappa,\ 1.5\operatorname{median}_{i\in\mathcal K}\lVert\mathbf e_i\rVert\big)$. Each click is
+judged by a fit that did not see it, so $\mathbf e_i$ is a genuine held-out error. The median is still
+somewhat optimistic: $(h,\lambda)$ was chosen to minimise it among 16 candidates, and the worst clicks
+were removed by (2.6). The factor 1.5 is a deliberate margin for this, not a derived correction.
 
 ### 2.7 Novelty
 
@@ -238,8 +295,10 @@ f_c=f_{\min}+\beta\lVert\mathbf v_t\rVert,\qquad
 $$
 
 with $f_{\min}=0.6$ Hz, $\beta=0.004$ s/px and $f_d=1$ Hz. The filter restarts after gaps longer than
-0.5 s. When gaze is still, $f_c\approx f_{\min}$ (strong smoothing). During a saccade $f_c$ exceeds 10 Hz
-(little lag).
+0.5 s. When gaze is still, $f_c\approx f_{\min}$ (strong smoothing). After a jump of $J$ pixels between
+two frames, $\lVert\mathbf v\rVert\approx a(f_d)\,J/\Delta t$, so at 30 frames/s $f_c\approx0.6+0.021\,J$ Hz:
+about 5 Hz for $J=200$, 10 Hz for $J=450$ and 17 Hz for $J=800$. Large jumps are followed within a few
+frames; small ones are smoothed more.
 
 ---
 
@@ -254,7 +313,7 @@ $$
 \tag{4.1}
 $$
 
-or the radius frozen by the baseline (§6.2). The online algorithm, for each on-screen estimate
+or the radius frozen once the baseline exists (§5.2). The online algorithm, for each on-screen estimate
 $\mathbf y_t$:
 
 1. If $\lVert\mathbf y_t-\mathbf c\rVert\le\rho$, then $n\leftarrow n+1$ and $\mathbf c\leftarrow(1-\gamma_n)\mathbf c+\gamma_n\mathbf y_t$, with $\gamma_n=\max(1/n,0.1)$.
@@ -263,7 +322,7 @@ $\mathbf y_t$:
 
 Fixations shorter than 100 ms are discarded, and the saccade spans them.
 
-**Resolution.** With $\hat e\approx40$–$90$ px, $\rho\approx100$–$230$ px. That is larger than a
+**Resolution.** With $\hat e\approx40$–$90$ px, $\rho\approx100$–$225$ px. That is larger than a
 word-to-word saccade (7–9 characters). A "fixation" here is therefore a cluster of word fixations, a
 *gaze dwell*, and dwell durations are longer than true fixations.
 
@@ -291,92 +350,9 @@ Shorter gaps are bridged. An away period ends the fixation and breaks the saccad
 
 ---
 
-## 5. Reading model: the next fixation
+## 5. Focus: features, baseline, risk
 
-### 5.1 Transition statistics
-
-Over the last 40 saccades, with a Dirichlet(1) prior over the five kinds:
-
-$$
-\pi_m=\frac{n_m+1}{N+5}.
-\tag{5.1}
-$$
-
-The reading index is the share of along-line moves,
-$R=\dfrac{n_{\text{forward}}+n_{\text{regression}}+n_{\text{return}}}{N}$.
-
-### 5.2 Prediction
-
-Define:
-
-- $\boldsymbol\mu_f$: the median forward vector.
-- $x_L$, $x_R$: the median landing and launch $x$ of return sweeps. Before any return sweep, the 10th and 90th percentiles of recent fixation $x$ are used.
-- $\Delta y$: the median vertical step of a return sweep.
-
-With at least 6 transitions:
-
-$$
-\hat{\mathbf c}_{k+1}=
-\begin{cases}
-\mathbf c_k & \pi_{\text{forward}}+\pi_{\text{return}}<\tfrac12\quad\text{(not reading: persistence)}\\
-\mathbf c_k+\boldsymbol\mu_f & c_{k,x}+\mu_{f,x}\le x_R\\
-(x_L,\ c_{k,y}+\Delta y) & \text{otherwise (return sweep).}
-\end{cases}
-\tag{5.2}
-$$
-
-### 5.3 Evaluation
-
-The benchmark is persistence, $\hat{\mathbf c}_{k+1}=\mathbf c_k$:
-
-$$
-\text{skill}=1-\frac{\sum_k\lVert\hat{\mathbf c}_{k+1}-\mathbf c_{k+1}\rVert^2}{\sum_k\lVert\mathbf c_k-\mathbf c_{k+1}\rVert^2},
-\tag{5.3}
-$$
-
-summed over the predictions made in reading mode. Persistence predictions add zero skill by
-construction and are excluded.
-
-### 5.4 Why not extrapolate frame by frame (Newton)
-
-The order-$k$ backward-difference extrapolation is
-
-$$
-\hat{\mathbf s}_{t+1}=\sum_{j=0}^{k}\nabla^j\mathbf s_t=\sum_{i=0}^{k}(-1)^i\binom{k+1}{i+1}\mathbf s_{t-i}.
-\tag{5.4}
-$$
-
-> **Proposition 5.1 (noise amplification).** If $\mathbf s_t=\mathbf g_t+\boldsymbol\varepsilon_t$ with
-> white noise of variance $\sigma^2$ per coordinate and $\mathbf g$ a polynomial of degree $\le k$,
-> then, per coordinate,
-> $$\operatorname{Var}(\hat s_{t+1}-g_{t+1})=\Big[\tbinom{2k+2}{k+1}-1\Big]\sigma^2,\qquad
-> \operatorname{Var}(\hat s_{t+1}-s_{t+1})=\tbinom{2k+2}{k+1}\sigma^2 .$$
-> For $k=0,1,2,3$ the second factor is $2,6,20,70$.
->
-> *Proof.* The coefficients are $\binom{k+1}{i}$, $i=1..k+1$, up to sign. By Vandermonde's identity
-> $\sum_{i=0}^{k+1}\binom{k+1}{i}^2=\binom{2k+2}{k+1}$; subtract the $i=0$ term. The next sample adds one
-> more $\sigma^2$. ∎
-
-With webcam noise of tens of pixels, frame-level extrapolation of order $k\ge1$ is dominated by noise,
-and saccades (20–80 ms, one or two frames) are over before they can be extrapolated. Prediction is
-therefore made at the level of fixations (§5.2) and of the slowly varying risk (§6.4), where a
-least-squares line is the noise-robust form of first-order Newton extrapolation.
-
-The noise is estimated without labels from second differences. Each coordinate of $\nabla^2\mathbf s$ is
-$\mathcal N(0,6\sigma^2)$, so $\lVert\nabla^2\mathbf s\rVert^2/6\sigma^2\sim\chi^2_2$, whose median is $2\ln2$:
-
-$$
-\hat\sigma^2=\frac{\operatorname{median}\lVert\nabla^2\mathbf s_t\rVert^2}{12\ln 2}.
-\tag{5.5}
-$$
-
-The median ignores the few differences that contain saccades.
-
----
-
-## 6. Focus: features, baseline, risk, prediction
-
-### 6.1 Features
+### 5.1 Features
 
 Over the last $T=\min(30\,\mathrm s,\ t-t_{\text{start}})\ge10$ s:
 
@@ -386,110 +362,65 @@ Over the last $T=\min(30\,\mathrm s,\ t-t_{\text{start}})\ge10$ s:
 | away | $\lvert\text{away}\cap\text{window}\rvert/T$ | $+1$ | looking off screen or closing eyes |
 | fixation | $\log\operatorname{median}$ dwell duration (≥3 dwells) | $+1$ | mind-wandering lengthens fixations (Reichle et al., 2010) |
 | blinks | $60\,N_{\text{blink}}/T$ (per min) | $+1$ | blink rate rises with mind-wandering (Smilek et al., 2010) |
-| reading | $R$ over the window's saccades (≥3) | $-1$ | fewer line-following moves |
+| reading | share of along-line saccades (forward, regression, return; ≥3) | $-1$ | fewer line-following moves |
 
-### 6.2 Personal baseline
+### 5.2 Automatic baseline
 
-While the user studies normally for 120 s, $\mathbf f$ is sampled each second. Then
+$\mathbf f$ is sampled once a second. The baseline is the robust location and spread of the
+samples from the last 10 minutes:
 
 $$
-\mu_j=\operatorname{median}f_j,\qquad \sigma_j=\max\big(1.4826\operatorname{MAD}f_j,\ \sigma_j^{\min}\big),
-\tag{6.2}
+\mu_j=\operatorname{median}f_j,\qquad \sigma_j=\max\big(1.4826\operatorname{MAD}f_j,\ \sigma_j^{\min}\big).
+\tag{5.2}
 $$
 
-with default priors used until then (`focus.py`: `DEFAULT_MEAN`, `DEFAULT_SCALE`, `MIN_SCALE`).
+Each feature needs at least 10 values; otherwise its prior is kept. The median has a 50% breakdown
+point, so the baseline describes your usual pattern as long as you drift for less than half of the
+window. Until 2 minutes of samples exist, priors are used and no reminders are given. Consecutive
+samples share most of their 30 s window, so they are strongly correlated; the median and MAD remain
+valid descriptions of the samples, but 600 samples carry far less information than 600 independent
+ones.
 
-**The fixation radius is frozen with the baseline.** Every feature depends on how §4 segments the
-signal, and the segmentation depends on $\rho$. Standardising against a baseline is only valid at the
-same $\rho$, so $\rho_b/L$ is stored with the baseline and used while it is in force. Without this,
-a model whose error estimate grows as clicks concentrate in one area widens $\rho$, lengthens dwells,
-and raises the risk with no change in behaviour. The simulation showed exactly this; freezing $\rho$
-halved the risk outside lapses.
+**The fixation radius is frozen when the baseline first exists.** Every feature depends on how §4
+segments the signal, and the segmentation depends on $\rho$. Standardising against a baseline is
+only valid at the same $\rho$. Without this, a model whose error estimate grows as clicks concentrate
+in one area widens $\rho$, lengthens dwells, and raises the risk with no change in behaviour. (The
+first 2 minutes of samples are computed with whatever $\rho$ held at the time; after that it is fixed.)
 
-### 6.3 Risk
+### 5.3 Risk
 
 $$
 z_j=\frac{f_j-\mu_j}{\sigma_j},\qquad
 r=\sqrt{\frac1{|\mathcal J|}\sum_{j\in\mathcal J}[s_jz_j]_+^2},
-\tag{6.3}
+\tag{5.3}
 $$
 
 over the features $\mathcal J$ available now.
 
 - $r=0$ exactly when every feature is at or better than baseline.
-- With 5 independent standard-normal $z_j$, $\mathbb E[r^2]=\tfrac12$.
-- One feature alone reaches $r=z/\sqrt5$, so the threshold $\theta=1.4$ is crossed by one feature at $3.1\sigma$, or two at $2.2\sigma$.
+- If the $z_j$ are independent standard normal, $\mathbb E[r^2]=\tfrac12$, since $\mathbb E[z]_+^2=\tfrac12$.
+- With all five features available, one feature alone gives $r=z/\sqrt5$, so the threshold $\theta=1.4$ is crossed by one feature at $z=3.1$, or by two equal ones at $z=2.2$. With fewer features available (dwell and reading need at least 3 events) the same $z$ gives a larger $r$.
 
-### 6.4 Trend and early cue
-
-Fit by least squares over the last 20 s: $r(t)\approx a+b\,(t-t_{\text{now}})$, with
-$\operatorname{SE}(b)=\sqrt{\hat\sigma_{\text{res}}^2/\sum(t-\bar t)^2}$. If $b>0$ and $a<\theta$, the
-predicted time to cross is
-
-$$
-\hat\tau=\frac{\theta-a}{b}.
-\tag{6.4}
-$$
-
-A gentle cue (a soft ring where you were last reading, no sound) is shown when
-$\theta/2\le r<\theta$, $\hat\tau\le10$ s and $b/\operatorname{SE}(b)\ge2$, at most once a minute.
-
-### 6.5 Reminder
+### 5.4 Reminder
 
 The reminder fires when $r\ge\theta$ continuously for 15 s, at most every 120 s. After a reminder the
-window restarts, so refocusing is credited at once. No cues or reminders are given while the
-baseline is being learned.
+30 s window restarts, so refocusing is credited at once.
 
----
+## 6. Display
 
-## 7. Recording
+- **Heatmap:** gaze samples from the last 5 s, with weight $e^{-\text{age}/2.2\,\mathrm s}$, are binned into 8 px cells and Gaussian-blurred with $\sigma=\max(1,r_h/16)$ cells ($=r_h/2$ px), where $r_h=\operatorname{clip}(2.2\hat e,55\kappa,160\kappa)$. Then $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$ and opacity $=0.25\cdot\text{level}$: about 0.5 s of gaze at one spot reaches full colour.
+- **Control panel:** the camera preview with the sampled eye regions, corners, lids and irises drawn on, and the two eye patches $\mathbf x_e$ as images (what §2 compares).
+- **Arrows:** a Nadaraya–Watson average of the frame-to-frame steps $\Delta_i$ (midpoints $\mathbf m_i$) of the last 5 s on a $12\times7$ grid, $\mathbf v(\mathbf g)=\sum K_i\Delta_i/\sum K_i$ with $K_i=e^{-\lVert\mathbf g-\mathbf m_i\rVert^2/2h^2}e^{-\text{age}_i/2.5\,\mathrm s}$ and $h=\max(90\kappa,\ 0.11\min(W,H))$. Visibility rises linearly from 0 where $\sum K_i$ is 15% of its maximum to full at 50%; steps averaging under 2.5 px are not drawn, and arrows are capped at $30\kappa$ px.
 
-A session folder (`%APPDATA%\GazeTracker\sessions\<date-time>`) contains:
+## 7. What this does not claim
 
-- `frames.bin`: per frame $(t, o_t, \text{row}, \mathbf s_t, \mathbf y_t)$, as float64.
-- `features.f16`: $\mathbf x_t$ for each frame that has one, as float16.
-- `clicks.f16`: the click vectors $\mathbf x_i$.
-- `events.jsonl`: clicks, model fits, events, focus states, cues, reminders, baselines and self-reports ("I drifted", Ctrl+Alt+M).
-
-Recordings contain small, normalised eye images and never leave the computer.
-
-## 8. Validation (offline, `analyse.bat`)
-
-| § | Test | Output |
-|---|---|---|
-| 8.1 | Prop. 1.1; H2 (consecutive vs random $d^2$); H1: fit (1.4) to all pairs of genuine clicks (§2.6 filter), Spearman $\rho(\delta,d^2)$ | `geometry.png` |
-| 8.2 | H3: SFA. Whiten with PCA ($p=40$): $\mathbf z=\Lambda^{-1/2}U^\top(\mathbf x-\bar{\mathbf x})$. Slow directions are the eigenvectors of $\operatorname{Cov}(\mathbf z_{t+1}-\mathbf z_t)$ with the smallest eigenvalues $\Delta_j$ (slowness). Compare the cross-validated $R^2$ of $\hat{\mathbf s}$ from the first $k$ slow features against the first $k$ PCs | `sfa.png` |
-| 8.3 | Prop. 5.1: Newton error by order, over all frames and within fixations, against $\sqrt2\,\hat\sigma\sqrt{\binom{2k+2}{k+1}}$; replay of §4–§5 with skill (5.3) | `newton.png`, `events.png` |
-| 8.4 | Does $r$ anticipate self-reports? Event-triggered average of $r$ over $[-60,+10]$ s, and AUC of $r_t$ for "a report follows within 30 s" (Mann–Whitney) | `focus.png` |
-
-**Synthetic check** (`gazetrack/simulation.py`: cartoon eyes, a simulated reader with two lapses;
-these are *not* results on people):
-
-| Check | Result |
-|---|---|
-| Prop. 1.1 | $\lVert\mathbf x\rVert^2$ exact |
-| Geometry | Spearman 0.88; fit $R^2=0.82$, $\ell\approx650$ px |
-| Newton within fixations | 28/47/86/160 px vs theory 26/46/84/157 px for $k=0..3$ |
-| Reading skill | +70% |
-| Lapse anticipation | AUC 0.96; reminders only inside lapses |
-
-On real data each hypothesis can fail; the report says which.
-
-## 9. Display
-
-- **Heatmap:** samples with weight $e^{-\text{age}/2.2\,\mathrm s}$ are binned into 8 px cells and Gaussian-blurred with $\sigma=r_h/16$, where $r_h=\operatorname{clip}(2.2\hat e,55\kappa,160\kappa)$. Then $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$ and opacity $=0.25\cdot\text{level}$.
-- **Arrows:** a Nadaraya–Watson average of recent steps on a $12\times7$ grid, $\mathbf v(\mathbf g)=\sum K_i\Delta_i/\sum K_i$ with $K_i=e^{-\lVert\mathbf g-\mathbf m_i\rVert^2/2h^2}e^{-\text{age}_i/2.5\,\mathrm s}$. Arrows appear only where $\sum K_i$ is at least 15% of its maximum.
-
-## 10. What this does not claim
-
-- The risk score measures gaze *patterns*, not attention. Its feature signs come from reading research and are hypotheses until §8.4 supports them on your own data.
+- The risk score measures gaze *patterns*, not attention. Its feature signs come from reading research and are hypotheses, not facts about any one person.
 - Webcam accuracy (§2) limits everything downstream. Word-level reading behaviour is below resolution (§4.1).
 - The display is never moved to "compensate" for eye movements. Images stabilised on the retina fade, and a loop with about 100 ms latency oscillates for corrections faster than about 2 Hz (stability of $\dot e=-g\,e(t-\tau)$ requires $g\tau<\pi/2$).
 
 ### References
 
 - Casiez, Roussel & Vogel (2012). 1€ filter. *CHI*.
+- Rasmussen & Williams (2006). *Gaussian Processes for Machine Learning*. MIT Press.
 - Reichle, Reineberg & Schooler (2010). Eye movements during mindless reading. *Psychological Science*.
 - Smilek, Carriere & Cheyne (2010). Out of mind, out of sight: eye blinking as indicator and embodiment of mind wandering. *Psychological Science*.
-- Wiskott & Sejnowski (2002). Slow feature analysis. *Neural Computation*.
-- Rayner (1998). Eye movements in reading and information processing. *Psychological Bulletin*.
