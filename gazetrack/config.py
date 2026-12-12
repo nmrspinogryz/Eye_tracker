@@ -41,8 +41,10 @@ ERROR_FLOOR_PX = 35.0  # reported error never below this @1080p
 ERROR_LOO_FACTOR = 1.5  # reported error = this x median LOO error
 
 # Quick calibration (2.1b): flashing targets instead of clicks, at start-up.
-CALIBRATION_GRID = (14, 9)  # columns, rows: an even grid, 126 targets, visited in snake order
+CALIBRATION_GRID = (14, 9)  # columns, rows: 126 targets, visited in snake order
 CALIBRATION_MARGIN = (0.04, 0.05)  # share of width / height kept clear at the edges
+CALIBRATION_CENTRE_DENSITY = 0.3  # a in eq. 2.1c: centre spacing 1 - a, edge 1 + 2a (about 2x denser in the centre)
+CALIBRATION_FADE_IN_SECONDS = 0.08  # targets fade in this fast, then hold still
 CALIBRATION_INTRO_SECONDS = 2.0
 CALIBRATION_SETTLE_SECONDS = 0.15  # ignored while the eyes make the short, expected step and land
 CALIBRATION_SAMPLE_SECONDS = 0.25  # recorded per target (~7 frames at 30 fps)
@@ -87,6 +89,14 @@ RISK_SUSTAIN_SECONDS = 15.0  # reminder after r stays above threshold this long
 REMINDER_COOLDOWN_SECONDS = 120.0
 
 # --- Overlay appearance ------------------------------------------------------------
+MARKER_DEFAULT = "ring"  # "ring", "heatmap" or "none"; changeable in the control panel
+SHOW_ARROWS_DEFAULT = True
+RING_RGB = (125, 185, 160)  # sage, as the heatmap
+RING_EDGE_ALPHA = 170  # 0-255
+RING_FILL_ALPHA = 28  # 0-255: a faint tint, text stays readable
+RING_MIN_RADIUS_PX, RING_MAX_RADIUS_PX = 25.0, 110.0  # @1080p; radius = error estimate, kept within these
+RING_HIDE_AFTER_SECONDS = 0.5  # gaze missing this long: the ring fades out
+RING_FADE_SECONDS = 0.3
 HISTORY_SECONDS = 5.0
 HEATMAP_MAX_OPACITY = 0.25
 HEATMAP_COLORS = ((0.0, (110, 170, 190)), (0.55, (125, 185, 160)), (1.0, (215, 200, 150)))

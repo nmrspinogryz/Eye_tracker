@@ -1,4 +1,4 @@
-"""Click-through translucent overlay: heatmap, movement arrows and reminders."""
+"""Click-through translucent overlay: gaze marker (ring or heatmap), movement arrows, reminders."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import QApplication, QWidget
 from .. import config as C
 
 ARROW_COLOR = QColor(*C.ARROW_RGBA)
+MARKERS = {"ring": "Ring", "heatmap": "Heatmap", "none": "None"}  # key: label in the control panel
 REMINDER_SECONDS = 5.0
 
 
@@ -40,6 +41,9 @@ class HeatmapOverlay(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.samples: deque[GazeSample] = deque()
+        self.marker = C.MARKER_DEFAULT
+        self.show_arrows = C.SHOW_ARROWS_DEFAULT
+        self.seen_since: Optional[float] = None  # start of the current unbroken run of gaze samples
         self.click_marks: deque[tuple[float, float, float, bool]] = deque(maxlen=20)
         self.reminder_until = 0.0
         self.error_px = 40.0
@@ -68,6 +72,22 @@ class HeatmapOverlay(QWidget):
     def pixel_scale(self) -> float:
         return math.hypot(self.width(), self.height()) / C.REFERENCE_DIAGONAL
 
+    def add_gaze(self, x: float, y: float, timestamp: float) -> None:
+        last = self.samples[-1].timestamp if self.samples else None
+        if last is None or timestamp - last > C.RING_HIDE_AFTER_SECONDS:
+            self.seen_since = timestamp  # tracking (re)started: the ring fades in
+        self.samples.append(GazeSample(x, y, timestamp))
+        if self.marker == "ring":
+            self.update()  # follow every camera frame, not just the 10 Hz refresh
+
+    def set_marker(self, marker: str) -> None:
+        self.marker = marker
+        self.update()
+
+    def set_show_arrows(self, show: bool) -> None:
+        self.show_arrows = show
+        self.update()
+
     def mark_click(self, x: float, y: float, used: bool) -> None:
         self.click_marks.append((x, y, time.monotonic(), used))
         self.update()
@@ -86,10 +106,14 @@ class HeatmapOverlay(QWidget):
         while self.samples and now - self.samples[0].timestamp > C.HISTORY_SECONDS:
             self.samples.popleft()
 
-        heatmap = self._render_heatmap(now)
-        if heatmap is not None:
-            painter.drawImage(heatmap[1], heatmap[0])
-        self._draw_vector_field(painter, now)
+        if self.marker == "heatmap":
+            heatmap = self._render_heatmap(now)
+            if heatmap is not None:
+                painter.drawImage(heatmap[1], heatmap[0])
+        elif self.marker == "ring":
+            self._draw_ring(painter, now)
+        if self.show_arrows:
+            self._draw_vector_field(painter, now)
         self._draw_click_marks(painter, now)
         if now < self.reminder_until:
             box = QRectF(self.width() / 2 - 240, 32, 480, 58)
@@ -113,6 +137,26 @@ class HeatmapOverlay(QWidget):
             color = QColor(125, 185, 160, alpha) if used else QColor(165, 165, 165, alpha)
             painter.setPen(QPen(color, 2.5))
             painter.drawEllipse(QPointF(x, y), 10 + 30 * age, 10 + 30 * age)
+
+    def _draw_ring(self, painter: QPainter, now: float) -> None:
+        """A ring with a faint fill at the latest gaze estimate (THEORY 6). Its radius is
+        the tracker's own error estimate, so its size shows how certain the estimate is.
+        It fades in when tracking starts and fades out when gaze has been missing."""
+        if not self.samples or self.seen_since is None:
+            return
+        last = self.samples[-1]
+        missing = now - last.timestamp
+        fade_in = min(1.0, (now - self.seen_since) / C.RING_FADE_SECONDS)
+        fade_out = 1.0 - min(1.0, max(0.0, missing - C.RING_HIDE_AFTER_SECONDS) / C.RING_FADE_SECONDS)
+        visibility = fade_in * fade_out
+        if visibility <= 0.0:
+            return
+        s = self.pixel_scale
+        radius = min(max(self.error_px, C.RING_MIN_RADIUS_PX * s), C.RING_MAX_RADIUS_PX * s)
+        red, green, blue = C.RING_RGB
+        painter.setBrush(QColor(red, green, blue, int(C.RING_FILL_ALPHA * visibility)))
+        painter.setPen(QPen(QColor(red, green, blue, int(C.RING_EDGE_ALPHA * visibility)), 2.0 * max(1.0, s)))
+        painter.drawEllipse(QPointF(last.x, last.y), radius, radius)
 
     def _render_heatmap(self, now: float) -> Optional[tuple[QImage, QRectF]]:
         """Gaze density on a coarse grid, blurred, coloured, opacity capped (THEORY 6)."""

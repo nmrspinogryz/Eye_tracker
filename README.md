@@ -1,8 +1,8 @@
 # Gaze Tracker
 
 Gaze Tracker uses your webcam to estimate where you are looking on the screen. It shows a soft,
-see-through heatmap of your gaze over everything else, and can remind you when your gaze
-pattern suggests you have lost focus. Everything runs on your own computer, and no video is
+see-through marker where you are looking, over everything else, and can remind you when your
+gaze pattern suggests you have lost focus. Everything runs on your own computer, and no video is
 saved or sent anywhere.
 
 **[Download for Windows](https://github.com/nmrspinogryz/Eye_tracker/releases/latest/download/GazeTracker-Windows.zip)** (about 170 MB) ·
@@ -32,23 +32,30 @@ You don't need to install Python or anything else.
 The first time, Windows may show **"Windows protected your PC"**, because the app is not
 digitally signed. Click **More info**, then **Run anyway**. Windows only asks once.
 
-## First run: quick calibration (about 1 minute)
+## First run: quick calibration (optional, about 1 minute)
 
-About a second after the app sees your eyes, the screen dims and a circle appears.
+When the app first sees your eyes, it asks whether you want to calibrate. Calibration is
+optional, but it gives the best accuracy straight away.
 
-1. **Follow the circle with your eyes.** It steps across the screen row by row, about two
-   steps a second. A faint ring shows where it goes next.
-2. **Keep your head still** and look at the centre of each circle. Blinking normally is fine.
-3. When it finishes, tracking starts, and the control panel shows how accurate the
-   calibration was.
+- **Calibrate now:** the screen dims and a dot appears. Follow it with your eyes as it steps
+  across the screen row by row, about two steps a second. A faint ring shows where it goes
+  next. Keep your head still and look at the centre of each dot. Blinking normally is fine.
+  When it finishes, tracking starts, and the control panel shows how accurate the
+  calibration was. Press **Esc** to stop early.
+- **Later:** the tracker learns from your clicks instead (see below). It starts tracking
+  after about 12 clicks spread over the screen.
 
-Press **Esc** to skip it. You can run it again any time with **Quick calibration**, for
-example after moving your chair.
+You can calibrate any time with **Quick calibration**, for example after moving your chair.
 
 ## Everyday use
 
-Use your computer as usual. A see-through heatmap follows your gaze, with small arrows
-showing which way your eyes have been moving. It never blocks clicks or typing.
+Use your computer as usual. A see-through ring follows your gaze. Its size shows how
+accurate the tracking is: a small ring means a good calibration. Small arrows show which way
+your eyes have been moving. Nothing on the overlay blocks clicks or typing.
+
+You can switch the marker in the control panel: **Ring**, **Heatmap** (a soft colour wash
+where you looked in the last few seconds) or **None**. The choice resets to Ring each time
+the app starts.
 
 **It keeps learning from your clicks.** When you click something you are usually looking at
 it, so every left click teaches the tracker a little more. Look at what you click. Clicks
@@ -66,6 +73,8 @@ every 2 minutes.
 |---|---|
 | Camera preview | Your webcam picture with the detected eyes outlined. Green: eyes tracked. Orange: eyes closed or too small. Red: no face found. |
 | Eye patches | The two small eye images the tracker compares |
+| **Gaze marker** | Ring, Heatmap or None |
+| **Show arrows** | Turns the movement arrows on or off |
 | **Quick calibration** | Runs the 1-minute calibration again |
 | **Reset training** | Forgets all calibration and clicks, and starts over |
 | **Stop camera** / **Start camera** | Pauses tracking and turns the webcam off |
@@ -88,9 +97,9 @@ every 2 minutes.
 | Black camera preview, or "Could not open webcam" | Close other apps using the camera (Teams, Zoom, the browser). Check **Settings → Privacy & security → Camera → Let desktop apps access your camera**. |
 | It picks the wrong camera (for example an infrared face-login camera) | Open the `GazeTracker` folder, click the address bar, type `cmd` and press Enter, then run `GazeTracker.exe --camera 1` (try `2` if needed) |
 | Nothing happens for a few seconds after starting | Normal: the face-tracking model takes a moment to load the first time |
-| The heatmap is off to one side | Run **Quick calibration** again, keep your head still, and look straight at each circle |
-| Calibration never starts | The app can't see your eyes: check the preview, the light and that your face is in the picture |
-| The heatmap is on the wrong monitor | It only covers your main display. Set the monitor you want as the main display in Windows display settings. |
+| The marker is off to one side | Run **Quick calibration** again, keep your head still, and look straight at each circle |
+| Calibration doesn't start, or isn't offered | The app can't see your eyes: check the preview, the light and that your face is in the picture. You can always start it with **Quick calibration**. |
+| The marker is on the wrong monitor | It only covers your main display. Set the monitor you want as the main display in Windows display settings. |
 
 ## Privacy
 
@@ -150,7 +159,8 @@ runtime, because the older one that ships with PyQt5 stops MediaPipe from loadin
 
 **Settings.** Every tunable constant is in `gazetrack/config.py`, grouped by section of
 THEORY.md. For example, `HEATMAP_MAX_OPACITY`, `HEATMAP_COLORS` and `ARROW_RGBA` control
-the overlay's look, and `CALIBRATION_GRID` controls the calibration grid.
+the overlay's look, `MARKER_DEFAULT` sets the marker shown at start, and `CALIBRATION_GRID`
+and `CALIBRATION_CENTRE_DENSITY` control the calibration grid.
 
 **Code layout:**
 
@@ -170,7 +180,7 @@ gazetrack/
         app.py               control panel and entry point
         camera.py            webcam -> face landmarks -> eye vectors
         calibration.py       quick calibration                                       (THEORY 2.1b)
-        overlay.py           heatmap, arrows, reminder                               (THEORY 6)
+        overlay.py           gaze marker (ring or heatmap), arrows, reminder         (THEORY 6)
 docs/THEORY.md               the mathematics, with every formula the code uses
 packaging/                   building the Windows exe (GazeTracker.spec, icon)
 ```

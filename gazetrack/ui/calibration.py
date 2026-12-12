@@ -1,9 +1,10 @@
-"""Quick calibration (THEORY 2.1b): targets step across an even grid, you follow them.
+"""Quick calibration (THEORY 2.1b): targets step across a grid, you follow them.
 
-The targets are the centres of a columns x rows grid, visited in snake order (left to
-right, then right to left on the next row), so every step is one cell to a predictable
-place and the eyes can move almost without reaction delay. A faint ring shows the next
-target. Each target is held for SETTLE + SAMPLE seconds (longer at the start of a row);
+The targets lie on a columns x rows grid that is denser in the centre of the screen
+than at the edges (eq. 2.1c), visited in snake order (left to right, then right to left
+on the next row), so every step is one cell to a predictable place and the eyes can
+move almost without reaction delay. A faint ring shows the next target. Targets fade in
+and then hold still: no moving rings, which are tiring to follow. Each target is held for SETTLE + SAMPLE seconds (longer at the start of a row);
 frames captured during SAMPLE are paired with the target, as a click would be. Frames are
 stamped when read, about CAMERA_LAG after capture, so the window is shifted by that lag.
 Targets you missed are dropped later by the mapper's outlier test.
@@ -24,13 +25,24 @@ from .. import config as C
 from ..core.representation import consensus
 
 
+def centre_weighted(count: int, low: float, high: float, a: Optional[float] = None) -> np.ndarray:
+    """count positions from low to high, denser in the middle (eq. 2.1c):
+    t evenly spaced in [-1, 1], g(t) = (1 - a) t + a t^3. Spacing is proportional to
+    g'(t) = (1 - a) + 3a t^2: (1 - a) at the centre, (1 + 2a) at the ends.
+    a defaults to CALIBRATION_CENTRE_DENSITY, read at call time."""
+    a = C.CALIBRATION_CENTRE_DENSITY if a is None else a
+    t = np.linspace(-1.0, 1.0, count)
+    g = (1.0 - a) * t + a * t**3
+    return low + (g + 1.0) / 2.0 * (high - low)
+
+
 def target_grid(width: int, height: int) -> list[tuple[float, float, bool]]:
-    """Centres of an even columns x rows grid in snake order. Each entry is
+    """Grid targets in snake order, denser in the centre. Each entry is
     (x, y, starts_row): the first target of a row gets extra settle time."""
     columns, rows = C.CALIBRATION_GRID
     mx, my = C.CALIBRATION_MARGIN
-    xs = np.linspace(mx * width, (1 - mx) * width, columns)
-    ys = np.linspace(my * height, (1 - my) * height, rows)
+    xs = centre_weighted(columns, mx * width, (1 - mx) * width)
+    ys = centre_weighted(rows, my * height, (1 - my) * height)
     points = []
     for r, y in enumerate(ys):
         row = xs if r % 2 == 0 else xs[::-1]
@@ -144,23 +156,13 @@ class CalibrationWindow(QWidget):
                 painter.setBrush(Qt.NoBrush)
                 painter.setPen(QPen(QColor(125, 185, 160, 55), 2 * s))
                 painter.drawEllipse(QPointF(nx, ny), 9 * s, 9 * s)
-            # Approach ring: shrinks onto the target while the eyes travel there.
-            shrink = min(1.0, age / settle)
-            ring = (16 + 70 * (1 - shrink)) * s
-            painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor(125, 185, 160, int(90 + 140 * shrink)), 3 * s))
-            painter.drawEllipse(QPointF(x, y), ring, ring)
+            # The target: a quick fade-in, then perfectly still while it is sampled.
+            fade = min(1.0, age / C.CALIBRATION_FADE_IN_SECONDS)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(125, 185, 160))
+            painter.setBrush(QColor(125, 185, 160, int(255 * fade)))
             painter.drawEllipse(QPointF(x, y), 13 * s, 13 * s)
-            painter.setBrush(QColor(255, 255, 255))
+            painter.setBrush(QColor(255, 255, 255, int(255 * fade)))
             painter.drawEllipse(QPointF(x, y), 3.5 * s, 3.5 * s)
-            # Recording progress: an arc filling during the sampling part.
-            if age > settle:
-                fraction = (age - settle) / (total - settle)
-                painter.setPen(QPen(QColor(215, 200, 150), 3 * s))
-                r = 22 * s
-                painter.drawArc(QRectF(x - r, y - r, 2 * r, 2 * r), 90 * 16, -int(360 * 16 * min(1.0, fraction)))
             # Overall progress: a thin line along the top edge (text would distract the eyes).
             done = (self.index + min(1.0, age / total)) / len(self.targets)
             painter.fillRect(QRectF(0, 0, self.width() * done, 3), QColor(125, 185, 160, 160))

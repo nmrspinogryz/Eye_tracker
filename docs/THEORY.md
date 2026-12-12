@@ -171,11 +171,27 @@ $W$ and 30% of $H$.
 
 ### 2.1b Training pairs from quick calibration
 
-At start-up (and on request) a target steps through the centres $\mathbf q_m$ of an even $14\times9$ grid
-covering the screen minus 4–5% margins ($M=126$ targets), in snake order: left to right along the first
-row, right to left along the next, and so on. Every step is one cell to a place the user can predict, so
-the eyes move almost without the ~200 ms reaction delay of an unexpected target, and short steps land
-precisely. A faint ring marks the next target, which matters at row ends.
+Quick calibration is optional: at start-up the user is asked once, and it can be run at any time.
+A target steps through the points $\mathbf q_m$ of a $14\times9$ grid covering the screen minus 4–5% margins
+($M=126$ targets), in snake order: left to right along the first row, right to left along the next,
+and so on. Every step is one cell to a place the user can predict, so the eyes move almost without the
+~200 ms reaction delay of an unexpected target, and short steps land precisely. A faint ring marks the
+next target, which matters at row ends. Each target fades in over 80 ms and then holds still; nothing
+moves while it is sampled.
+
+The grid is denser in the centre, where most reading happens. Along each axis, with $t_k$ evenly spaced
+in $[-1,1]$,
+
+$$
+g(t)=(1-a)\,t+a\,t^3,\qquad x_k=x_{\min}+\tfrac12\big(g(t_k)+1\big)(x_{\max}-x_{\min}),\qquad a=0.3,
+\tag{2.1c}
+$$
+
+and likewise for $y$. Since $g'(t)=(1-a)+3at^2>0$, the points stay in order, and the local spacing is
+proportional to $g'$: $1-a=0.7$ at the centre and $1+2a=1.6$ at the edges, about $2\times$ denser in the
+centre for the 14 columns used ($96$ against $199$ px on a 1920 px screen). The edge rows and columns
+stay at the margins, so the whole screen is still covered. In simulation this lowered the centre error
+by about 8% with no change at the edges.
 
 Target $m$ appears at $t_m$ and is held for a settle time $\tau_m$ ($0.15$ s; $0.50$ s for the first target
 of a row) plus a sampling window of $0.25$ s. Frames are time-stamped when read, about $\ell=0.08$ s
@@ -408,6 +424,10 @@ The reminder fires when $r\ge\theta$ continuously for 15 s, at most every 120 s.
 
 ## 6. Display
 
+The marker is chosen in the control panel: **ring** (default), **heatmap** or **none**; arrows can be
+switched on or off separately.
+
+- **Ring:** a circle of radius $\operatorname{clip}(\hat e,25\kappa,110\kappa)$ at the latest smoothed estimate $\mathbf y_t$, with a faint fill. Its size is the tracker's own error estimate, so it shows how certain the estimate is. It is redrawn on every camera frame. It fades in over 0.3 s when tracking starts and fades out over 0.3 s once gaze has been missing for 0.5 s.
 - **Heatmap:** gaze samples from the last 5 s, with weight $e^{-\text{age}/2.2\,\mathrm s}$, are binned into 8 px cells and Gaussian-blurred with $\sigma=\max(1,r_h/16)$ cells ($=r_h/2$ px), where $r_h=\operatorname{clip}(2.2\hat e,55\kappa,160\kappa)$. Then $\text{level}=\operatorname{clip}(D/(15/2\pi\sigma^2),0,1)^{0.7}$ and opacity $=0.25\cdot\text{level}$: about 0.5 s of gaze at one spot reaches full colour.
 - **Control panel:** the camera preview with the sampled eye regions, corners, lids and irises drawn on, and the two eye patches $\mathbf x_e$ as images (what §2 compares).
 - **Arrows:** a Nadaraya–Watson average of the frame-to-frame steps $\Delta_i$ (midpoints $\mathbf m_i$) of the last 5 s on a $12\times7$ grid, $\mathbf v(\mathbf g)=\sum K_i\Delta_i/\sum K_i$ with $K_i=e^{-\lVert\mathbf g-\mathbf m_i\rVert^2/2h^2}e^{-\text{age}_i/2.5\,\mathrm s}$ and $h=\max(90\kappa,\ 0.11\min(W,H))$. Visibility rises linearly from 0 where $\sum K_i$ is 15% of its maximum to full at 50%; steps averaging under 2.5 px are not drawn, and arrows are capped at $30\kappa$ px.
